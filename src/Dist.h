@@ -253,6 +253,22 @@ namespace prodigy {
         Dist normalize() const;
 
         /*
+         * returns *this with its gf in canonical form (see canonical(const ex&)); same assumptions and symbol table
+         */
+        Dist canonical() const;
+
+        /*
+         * the canonical form of e: n / d with expanded n and d without common factor, i.e. GiNaC's normal() with
+         * numerator and denominator expanded (normal() keeps factors such as (1-p)^2); e.g. (1-p)^2/4 and
+         * 1/4-1/2*p+1/4*p^2 have the same canonical form
+         * it is unique up to GiNaC's order of the symbols, which is their creation order: that order decides the
+         * order of terms and factors and also the sign of a sum that is a factor, since GiNaC rewrites c*(a-b)^k
+         * as (-1)^k*c*(b-a)^k when a comes first; e.g. (1-x)/(2-x) may be (-1+x)*(-2+x)^(-1) or
+         * -(2-x)^(-1)*(-1+x) after the symbols were created anew (e.g. by parsing the printed form)
+         */
+        static ex canonical(const ex& e);
+
+        /*
          * returns marginal distribution in given variable(s)
          */
         Dist marginal(const std::string& x) const;

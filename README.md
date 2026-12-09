@@ -30,6 +30,41 @@ dist = prodigy_ginac.geometric("x", "1/2")
 e = dist.E("x")  # e becomes 1, the expected value of the 1/2-geometric distribution
 ```
 
+### Expression trees
+
+Results are strings, e.g. `dist.mass()`, `dist.E("x")` and `str(dist)`. To convert them into another representation
+without parsing, `expression_tree` returns the GiNaC expression as nested tuples:
+
+```
+prodigy_ginac.expression_tree("p*x^2 + (1-p)", ["p"])  # a string, parsed as Dist(s, ["p"]) parses its gf
+# ('add', [('mul', [('power', ('symbol', 'x'), ('integer', '2')), ('symbol', 'p')]),
+#          ('mul', [('symbol', 'p'), ('integer', '-1')]), ('integer', '1')])
+prodigy_ginac.expression_tree(dist)                    # the gf of a Dist, as GiNaC stores it
+dist.mass_tree(), dist.E_tree("x"), dist.get_terms_tree({"x"})  # mass, E and get_terms as trees
+```
+
+| node | meaning |
+|---|---|
+| `("add", [t1, t2, ...])`, `("mul", [f1, f2, ...])` | sum, product |
+| `("power", base, exponent)` | power; `sqrt(x)` is `("power", x, ("rational", "1", "2"))` |
+| `("symbol", name)` | variable or parameter |
+| `("integer", "123")` | integer of any size, as decimal text |
+| `("rational", "p", "q")` | `p/q` with `q > 1`; the sign is in `p` |
+| `("float", text)` | inexact real number (not produced by parsing, which reads decimals exactly) |
+| `("complex", re, im)` | non-real number, `re` and `im` are number nodes; `I` is `("complex", ("integer", "0"), ("integer", "1"))` |
+| `("constant", name)` | `Pi`, `Euler` or `Catalan` |
+| `("function", name, [args])` | any GiNaC function by its GiNaC name, e.g. `exp`, `log`, `sin`, `abs`, `binomial` |
+| `("unknown", class_name, text)` | anything else, e.g. a list; `expression_tree` never raises for an expression |
+
+Children are in GiNaC's order, which depends on the order in which the symbols were created, not on their names.
+GiNaC reads `Pi`, `Euler` and `Catalan` as constants, so they cannot be parameter names (`ValueError`, as for `Dist`).
+
+`canonical(dist)` (or `dist.canonical()`) and `canonical(s, params)` return the canonical form: one fraction whose
+numerator and denominator are expanded and have no common factor (GiNaC's `normal()` with numerator and denominator
+expanded), e.g. `(1-p)^2/4` and `1/4-1/2*p+1/4*p^2` have the same canonical form. It is unique up to the order of the
+symbols, which decides the order of terms and factors and the sign of sums that are factors (GiNaC rewrites
+`c*(a-b)^k` as `(-1)^k*c*(b-a)^k` when `a` comes first).
+
 Before it was published on PyPI, the module was installed from Git as `pygin` (version 1.0); the package `pygin` on PyPI
 is an unrelated project.
 
