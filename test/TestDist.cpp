@@ -288,3 +288,21 @@ TEST(Dist, filterProductOfPolynomials) {
     EXPECT_EQ(dist.filterEq("c", "6"), Dist("a*c^6"));
     EXPECT_EQ(Dist("(1+c)*(1+c^5)").filterGreater("c", "5"), Dist("c^6"));
 }
+
+// canonical: numerator and denominator of normal() expanded; same function, same symbol table and assumptions
+TEST(Dist, canonical) {
+    Dist factored("(1-p)^2/4*x", "p");
+    Dist expanded("(1/4-1/2*p+1/4*p^2)*x", "p");
+    // separately constructed distributions have different symbols; == links them
+    EXPECT_EQ(factored.canonical(), expanded.canonical());
+    EXPECT_TRUE(factored.canonical().gf().is_equal(factored.canonical().gf().expand()));
+    EXPECT_TRUE(factored.canonical().gf().is_equal(factored.canonical().canonical().gf()));
+    EXPECT_TRUE(factored.canonical().isKnownAsParam("p"));
+    EXPECT_EQ(factored.canonical(), factored);
+    Dist rational("1/(2-x) - 1/(2-x)^2");
+    GiNaC::ex x = rational.getSymbols().at(0);
+    GiNaC::ex c = rational.canonical().gf();
+    EXPECT_TRUE(c.numer().is_polynomial(x) && c.denom().is_polynomial(x));
+    EXPECT_EQ(c.denom().degree(x), 2);
+    EXPECT_EQ(c.numer().degree(x), 1);
+}

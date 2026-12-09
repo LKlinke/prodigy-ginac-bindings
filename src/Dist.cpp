@@ -482,6 +482,17 @@ namespace prodigy {
         return result;
     }
 
+    ex Dist::canonical(const ex &e) {
+        ex numDen = e.normal().numer_denom();
+        return numDen.op(0).expand() / numDen.op(1).expand();
+    }
+
+    Dist Dist::canonical() const {
+        Dist result(*this);
+        result.setGf(canonical(result._gf));
+        return result;
+    }
+
     Dist Dist::marginal(const std::string &x) const {
         EXPECTS(!this->isKnownAsParam(x), "given symbol is considered a parameter");
         Dist result(*this);

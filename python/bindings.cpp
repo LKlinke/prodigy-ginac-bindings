@@ -27,6 +27,80 @@ string toString(const Dist& dist){
 
 namespace py = pybind11;
 
+/*
+ * expression trees (for Prodigy, which converts results into its own AST without a computer algebra system)
+ *
+ * every node is a tuple whose first entry names its kind; children are in the order GiNaC stores them:
+ *   ("add", [t1, t2, ...])             sum
+ *   ("mul", [f1, f2, ...])             product
+ *   ("power", base, exponent)          also for square roots: sqrt(x) is ("power", x, ("rational", "1", "2"))
+ *   ("symbol", name)                   variable or parameter
+ *   ("integer", "123")                 integer of any size, as decimal text
+ *   ("rational", "p", "q")             p/q, q > 1, the sign is in p
+ *   ("float", "text")                  inexact real number, as GiNaC prints it
+ *   ("complex", re, im)                non-real number; re and im are number nodes
+ *   ("constant", "Pi" | "Euler" | "Catalan")
+ *   ("function", name, [args])         every GiNaC function (exp, log, sin, abs, ...) by its GiNaC name
+ *   ("unknown", class_name, text)      anything else, e.g. a relation or a series; never raises
+ */
+py::object numberTree(const GiNaC::numeric& n) {
+    if (!n.is_real()) {
+        return py::make_tuple("complex", numberTree(n.real()), numberTree(n.imag()));
+    }
+    if (n.is_integer()) {
+        return py::make_tuple("integer", toString(n));
+    }
+    if (n.is_rational()) {
+        return py::make_tuple("rational", toString(n.numer()), toString(n.denom()));
+    }
+    return py::make_tuple("float", toString(n));
+}
+
+py::object expressionTree(const ex& e) {
+    auto children = [&e]() {
+        py::list res;
+        for (size_t i = 0; i < e.nops(); ++i) {
+            res.append(expressionTree(e.op(i)));
+        }
+        return res;
+    };
+    if (GiNaC::is_a<GiNaC::numeric>(e)) {
+        return numberTree(GiNaC::ex_to<GiNaC::numeric>(e));
+    }
+    if (GiNaC::is_a<GiNaC::symbol>(e)) {
+        return py::make_tuple("symbol", GiNaC::ex_to<GiNaC::symbol>(e).get_name());
+    }
+    if (GiNaC::is_a<GiNaC::constant>(e)) {
+        return py::make_tuple("constant", toString(e));
+    }
+    if (GiNaC::is_a<GiNaC::add>(e)) {
+        return py::make_tuple("add", children());
+    }
+    if (GiNaC::is_a<GiNaC::mul>(e)) {
+        return py::make_tuple("mul", children());
+    }
+    if (GiNaC::is_a<GiNaC::power>(e)) {
+        return py::make_tuple("power", expressionTree(e.op(0)), expressionTree(e.op(1)));
+    }
+    // exactly a function: derivatives of functions (fderivative) are functions too, but their name is not theirs
+    if (GiNaC::is_exactly_a<GiNaC::function>(e)) {
+        return py::make_tuple("function", GiNaC::ex_to<GiNaC::function>(e).get_name(), children());
+    }
+    return py::make_tuple("unknown", GiNaC::ex_to<GiNaC::basic>(e).class_name(), toString(e));
+}
+
+// parses 's' as Dist(s, params) does: names in 'params' are parameters, all other names variables
+ex parseExpression(const string& s, const std::vector<string>& params) {
+    std::map<string, ex> table;
+    for (const auto& p : params) {
+        // as in Dist(s, params): a name GiNaC reads as a constant (Pi, Euler, Catalan) cannot be a parameter
+        if (!GiNaC::is_a<GiNaC::symbol>(Dist::parse(p, table, false))) {
+            throw std::invalid_argument("parameter " + p + " is not a symbol");
+        }
+    }
+    return Dist::parse(s, table);
+}
+
 PYBIND11_MODULE(prodigy_ginac, m) {
     m.doc() = "python bindings of prodigy_ginac - a library for manipulating distributions through generating functions";
 
@@ -46,7 +120,14 @@ PYBIND11_MODULE(prodigy_ginac, m) {
             .def("E", [](const Dist& dist, const string& x) { return toString(dist.E(x)); })
             .def("mass", [](const Dist& dist, const std::optional<std::set<std::string>> vars) { 
                 return toString(dist.mass(vars)); }, py::arg("vars") = std::optional<std::set<std::string>>())
+            .def("E_tree", [](const Dist& dist, const string& x) { return expressionTree(dist.E(x)); },
+                 "E as an expression tree (see expression_tree)")
+            .def("mass_tree", [](const Dist& dist, const std::optional<std::set<std::string>> vars) {
+                return expressionTree(dist.mass(vars)); }, py::arg("vars") = std::optional<std::set<std::string>>(),
+                 "mass as an expression tree (see expression_tree)")
             .def("normalize", &Dist::normalize)
+            .def("canonical", [](const Dist& dist) { return dist.canonical(); },
+                 "the distribution with its gf as one fraction, numerator and denominator expanded and without common factor")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
@@ -80,6 +161,13 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                 }
                 return res;
             })
+            .def("get_terms_tree", [](const Dist& dist, const std::set<string>& vars) {
+                std::vector<std::pair<py::object, std::map<std::string, int>>> res;
+                for(auto state : dist.getTerms(vars)) {
+                    res.emplace_back(expressionTree(state.prob), state.vals);
+                }
+                return res;
+            }, "get_terms with the coefficients as expression trees (see expression_tree)")
             .def("arithmetic_progression", &Dist::arithmeticProgression)
             .def("get_symbols", [](const Dist &dist) {
                 std::vector<string> res;
@@ -108,7 +196,21 @@ PYBIND11_MODULE(prodigy_ginac, m) {
     .def("catalan", &DistributionFactory::catalan, "creates a Catalan distribution (runtime distribution of 1D random walk)")
     .def("find_symbols", &Dist::find_symbols)
     .def("evaluate", &Dist::evaluate)
-    .def("nth_root", &Dist::nthRoot);
+    .def("nth_root", &Dist::nthRoot)
+    .def("expression_tree", [](const Dist& dist) { return expressionTree(dist.gf()); }, py::arg("dist"),
+         "the gf of 'dist' as nested tuples, as GiNaC stores it (str(dist) prints its canonical form instead)")
+    .def("expression_tree", [](const string& s, const std::vector<string>& params) {
+            return expressionTree(parseExpression(s, params)); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "the expression 's' as nested tuples, parsed as Dist(s, params) parses its gf")
+    .def("canonical", [](const Dist& dist) { return dist.canonical(); }, py::arg("dist"),
+         "'dist' with its gf as one fraction, numerator and denominator expanded and without common factor")
+    .def("canonical", [](const string& s, const std::vector<string>& params) {
+            return toString(Dist::canonical(parseExpression(s, params))); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "the expression 's' as one fraction, numerator and denominator expanded and without common factor")
+    // for tests only: floats do not come out of the parser, since it reads decimals exactly
+    .def("_expression_tree_evalf", [](const string& s) { return expressionTree(parseExpression(s, {}).evalf()); });
 
     py::enum_<troolean>(m, "troolean")
             .value("false", troolean::FALSE)
