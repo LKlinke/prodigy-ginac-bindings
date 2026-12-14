@@ -269,6 +269,31 @@ namespace prodigy {
         static ex canonical(const ex& e);
 
         /*
+         * whether e contains a non-real number, e.g. I in exp(2/3*I*Pi)
+         */
+        static bool hasComplexNumbers(const ex& e);
+
+        /*
+         * e without complex numbers, if its imaginary part is zero symbolically, otherwise e unchanged
+         * e is expanded and split into re + I*im: Euler's formula exp(a + I*b) = exp(a)*(cos(b) + I*sin(b)) after
+         * merging the exp factors of each product, products, integer powers, base^z = exp(z*log(base)) for bases
+         * without complex numbers, and cos and sin of complex arguments, with cosh and sinh written with exp. Every
+         * step is an identity that also holds for complex values of the symbols, so the result equals e whenever im
+         * is zero after expand() or normal(); symbols need not be real for this. Exact only: an im with inexact
+         * numbers, parts that cannot be split (e.g. log(I*x) or (1+I)^(1/2)) and an im that is not shown to be zero
+         * leave e unchanged, so hasComplexNumbers(realForm(e)) tells whether it worked.
+         * Angles in cos and sin are normalised so that complex conjugate terms cancel: the rational multiple of Pi
+         * among their terms is reduced into (-Pi/2, Pi/2] (cos(b + k*Pi) = (-1)^k*cos(b), sin likewise), and of b and
+         * -b one is chosen by a rule that is the same for both. GiNaC evaluates e.g. cos(2/3*Pi) to -1/2 itself.
+         */
+        static ex realForm(const ex& e);
+
+        /*
+         * returns *this with its gf in real form (see realForm(const ex&)); same assumptions and symbol table
+         */
+        Dist realForm() const;
+
+        /*
          * returns marginal distribution in given variable(s)
          */
         Dist marginal(const std::string& x) const;

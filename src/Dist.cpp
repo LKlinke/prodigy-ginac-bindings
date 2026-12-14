@@ -493,6 +493,272 @@ namespace prodigy {
         return result;
     }
 
+    bool Dist::hasComplexNumbers(const ex &e) {
+        for (auto it = e.preorder_begin(); it != e.preorder_end(); ++it) {
+            if (is_a<numeric>(*it) && !ex_to<numeric>(*it).is_real()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    namespace {
+        /*
+         * e = re + I*im, where re and im contain no complex numbers
+         * every rewrite is an identity that holds for complex values of the symbols too (ring operations,
+         * 1/(a + I*c) = (a - I*c)/(a^2 + c^2), exp(z)^k = exp(k*z), Euler's formula, cos and sin of a + I*b, shifts of
+         * angles by multiples of Pi), wherever both sides are defined; so re + I*im equals e whether or not re and im
+         * are real, and only dropping im needs a proof, which realForm gets from im being zero symbolically
+         */
+        struct Cartesian {
+            ex re;
+            ex im;
+        };
+
+        // thrown for a part with complex numbers that cannot be split, e.g. log(I*x) or (1+I)^(1/2)
+        struct NotSplittable {};
+
+        Cartesian times(const Cartesian &a, const Cartesian &b) {
+            if (a.im.is_zero()) {
+                return {a.re * b.re, a.re * b.im};
+            }
+            if (b.im.is_zero()) {
+                return {a.re * b.re, a.im * b.re};
+            }
+            return {(a.re * b.re - a.im * b.im).expand(), (a.re * b.im + a.im * b.re).expand()};
+        }
+
+        // whether e is written with a negative sign: a negative number or a product with a negative coefficient
+        bool hasMinusSign(const ex &e) {
+            if (is_a<numeric>(e)) {
+                return ex_to<numeric>(e).is_negative();
+            }
+            // GiNaC keeps the numeric coefficient of a product as its last operand
+            return is_a<mul>(e) && is_a<numeric>(e.op(e.nops() - 1))
+                   && ex_to<numeric>(e.op(e.nops() - 1)).is_negative();
+        }
+
+        /*
+         * an angle r with cos(b) = cosSign*cos(r) and sin(b) = sinSign*sin(r)
+         */
+        struct Angle {
+            ex r;
+            int cosSign;
+            int sinSign;
+        };
+
+        /*
+         * b with the rational multiple q*Pi among its terms (GiNaC collects them into one) reduced to q in (-1/2, 1/2]
+         * by subtracting k*Pi, which multiplies cos and sin by (-1)^k
+         */
+        Angle reduceModPi(const ex &arg) {
+            ex b = arg.expand();
+            exvector terms;
+            if (is_a<add>(b)) {
+                terms.assign(b.begin(), b.end());
+            } else {
+                terms.push_back(b);
+            }
+            int sign = 1;
+            for (auto &term : terms) {
+                ex quotient = (term / Pi).expand();
+                if (is_a<numeric>(quotient) && ex_to<numeric>(quotient).is_rational()) {
+                    const numeric &q0 = ex_to<numeric>(quotient);
+                    // k = ceil(q0 - 1/2) = -floor(1/2 - q0), so that q0 - k is in (-1/2, 1/2]
+                    numeric t = numeric(1, 2) - q0;
+                    numeric k = iquo(t.numer(), t.denom());  // truncates towards zero
+                    if (t.is_negative() && !t.is_integer()) {
+                        k = k - 1;
+                    }
+                    k = -k;
+                    if (k.is_odd()) {
+                        sign = -sign;
+                    }
+                    term = (q0 - k) * Pi;
+                }
+            }
+            return {add(terms), sign, sign};
+        }
+
+        /*
+         * a representative r of the angles +-b + k*Pi, so that complex conjugate terms come out the same and cancel,
+         * also when one of them carries its sign as a factor -1 = exp(I*Pi)
+         * b' = reduceModPi(b) and m = reduceModPi(-b') stand for the same orbit; m = -b' unless the multiple of Pi is
+         * Pi/2 (then m = Pi/2 - c for b' = Pi/2 + c). The set {b', m} is the same for every angle +-b + k*Pi, so r is
+         * chosen from it by a rule that does not depend on which one came: the one without a minus sign, if exactly
+         * one has it, otherwise the smaller one in GiNaC's order
+         */
+        Angle angle(const ex &arg) {
+            Angle b = reduceModPi(arg);
+            // cos(-b') = s*cos(m), sin(-b') = s*sin(m), so cos(b') = s*cos(m), sin(b') = -s*sin(m)
+            Angle m = reduceModPi(-b.r);
+            bool bMinus = hasMinusSign(b.r);
+            bool useM = bMinus != hasMinusSign(m.r) ? bMinus : m.r.compare(b.r) < 0;
+            if (useM) {
+                return {m.r, b.cosSign * m.cosSign, -b.sinSign * m.sinSign};
+            }
+            return b;
+        }
+
+        ex cosOf(const ex &arg) {
+            Angle a = angle(arg);
+            return a.cosSign * cos(a.r);
+        }
+
+        ex sinOf(const ex &arg) {
+            Angle a = angle(arg);
+            return a.sinSign * sin(a.r);
+        }
+
+        // cosh and sinh are not in Prodigy's language, exp is
+        ex coshOf(const ex &b) {
+            return (exp(b) + exp(-b)) / 2;
+        }
+
+        ex sinhOf(const ex &b) {
+            return (exp(b) - exp(-b)) / 2;
+        }
+
+        bool isExp(const ex &e) {
+            return is_exactly_a<function>(e) && ex_to<function>(e).get_name() == "exp";
+        }
+
+        Cartesian split(const ex &e) {
+            if (!Dist::hasComplexNumbers(e)) {
+                return {e, 0};
+            }
+            if (is_a<numeric>(e)) {
+                const numeric &n = ex_to<numeric>(e);
+                return {n.real(), n.imag()};
+            }
+            if (is_a<add>(e)) {
+                exvector re, im;
+                for (size_t i = 0; i < e.nops(); ++i) {
+                    Cartesian c = split(e.op(i));
+                    re.push_back(c.re);
+                    im.push_back(c.im);
+                }
+                return {add(re), add(im)};
+            }
+            if (is_a<mul>(e)) {
+                // exp(a)*exp(b)^k = exp(a + k*b) for integers k, so that the angles add up instead of needing the
+                // addition theorems of cos and sin
+                exvector exponents;
+                Cartesian res{1, 0};
+                for (size_t i = 0; i < e.nops(); ++i) {
+                    const ex &factor = e.op(i);
+                    if (isExp(factor)) {
+                        exponents.push_back(factor.op(0));
+                    } else if (is_a<power>(factor) && isExp(factor.op(0)) && factor.op(1).info(info_flags::integer)) {
+                        exponents.push_back(factor.op(1) * factor.op(0).op(0));
+                    } else {
+                        res = times(res, split(factor));
+                    }
+                }
+                if (!exponents.empty()) {
+                    res = times(res, split(exp(add(exponents))));
+                }
+                return res;
+            }
+            if (is_a<power>(e)) {
+                const ex &base = e.op(0);
+                const ex &exponent = e.op(1);
+                if (exponent.info(info_flags::integer) && isExp(base)) {
+                    // exp(z)^k = exp(k*z) for integers k; avoids 1/exp(I*b) = (cos(b) - I*sin(b))/(cos(b)^2 + sin(b)^2)
+                    return split(exp(exponent * base.op(0)));
+                }
+                if (exponent.info(info_flags::integer)) {
+                    Cartesian b = split(base);
+                    numeric k = ex_to<numeric>(exponent);
+                    if (b.im.is_zero()) {
+                        return {pow(b.re, k), 0};
+                    }
+                    if (k.is_negative()) {
+                        // 1/(a + I*c) = (a - I*c)/(a^2 + c^2), as (a + I*c)*(a - I*c) = a^2 + c^2
+                        ex norm = (b.re * b.re + b.im * b.im).expand();
+                        if (norm.is_zero()) {
+                            throw NotSplittable();
+                        }
+                        b = {b.re / norm, (-b.im / norm)};
+                        k = -k;
+                    }
+                    Cartesian res{1, 0};
+                    // binary exponentiation
+                    for (; k > 0; k = iquo(k, numeric(2))) {
+                        if (k.is_odd()) {
+                            res = times(res, b);
+                        }
+                        b = times(b, b);
+                    }
+                    return res;
+                }
+                if (!Dist::hasComplexNumbers(base)) {
+                    // the principal value: base^exponent = exp(exponent*log(base))
+                    return split(exp(exponent * log(base)));
+                }
+                throw NotSplittable();
+            }
+            if (is_exactly_a<function>(e) && e.nops() == 1) {
+                const std::string name = ex_to<function>(e).get_name();
+                Cartesian arg = split(e.op(0));
+                if (name == "exp") {
+                    // Euler's formula: exp(a + I*b) = exp(a)*(cos(b) + I*sin(b))
+                    ex a = arg.re.expand();
+                    ex factor = a.is_zero() ? ex(1) : exp(a);
+                    return {factor * cosOf(arg.im), factor * sinOf(arg.im)};
+                }
+                if (name == "cos") {
+                    // cos(a + I*b) = cos(a)*cosh(b) - I*sin(a)*sinh(b)
+                    return {cosOf(arg.re) * coshOf(arg.im.expand()), -sinOf(arg.re) * sinhOf(arg.im.expand())};
+                }
+                if (name == "sin") {
+                    // sin(a + I*b) = sin(a)*cosh(b) + I*cos(a)*sinh(b)
+                    return {sinOf(arg.re) * coshOf(arg.im.expand()), cosOf(arg.re) * sinhOf(arg.im.expand())};
+                }
+            }
+            throw NotSplittable();
+        }
+    }
+
+    ex Dist::realForm(const ex &e) {
+        if (!hasComplexNumbers(e)) {
+            return e;
+        }
+        Cartesian c;
+        try {
+            // expanded, a factor exp(I*b) of a sum multiplies each term, where it merges with the other exp factors
+            c = split(e.expand());
+        } catch (const NotSplittable &) {
+            return e;
+        } catch (const std::domain_error &) {
+            // a division by zero while splitting
+            return e;
+        }
+        if (hasComplexNumbers(c.re) || hasComplexNumbers(c.im)) {
+            return e;
+        }
+        // exact only: an inexact imaginary part is not shown to be zero
+        if (hasInexactNumbers(c.im)) {
+            return e;
+        }
+        if (!c.im.expand().is_zero()) {
+            try {
+                if (!c.im.normal().is_zero()) {
+                    return e;
+                }
+            } catch (const std::domain_error &) {
+                return e;
+            }
+        }
+        return c.re.expand();
+    }
+
+    Dist Dist::realForm() const {
+        Dist result(*this);
+        result.setGf(realForm(result._gf));
+        return result;
+    }
+
     Dist Dist::marginal(const std::string &x) const {
         EXPECTS(!this->isKnownAsParam(x), "given symbol is considered a parameter");
         Dist result(*this);

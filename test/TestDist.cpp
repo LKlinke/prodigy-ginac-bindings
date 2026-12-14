@@ -306,3 +306,30 @@ TEST(Dist, canonical) {
     EXPECT_EQ(c.denom().degree(x), 2);
     EXPECT_EQ(c.numer().degree(x), 1);
 }
+
+// realForm: complex-written real values without complex numbers, and unchanged if the imaginary part is not zero
+TEST(Dist, realForm) {
+    GiNaC::symbol l("l");
+    GiNaC::ex w = GiNaC::exp(GiNaC::numeric(2, 3) * GiNaC::I * GiNaC::Pi);
+    GiNaC::ex mass = GiNaC::numeric(1, 3) + GiNaC::numeric(1, 3) * GiNaC::exp(l * (w - 1))
+                     + GiNaC::numeric(1, 3) * GiNaC::exp(l * (GiNaC::pow(w, 2) - 1));
+    EXPECT_TRUE(Dist::hasComplexNumbers(mass));
+    GiNaC::ex real = Dist::realForm(mass);
+    EXPECT_FALSE(Dist::hasComplexNumbers(real));
+    GiNaC::ex expected = GiNaC::numeric(1, 3)
+                         + GiNaC::numeric(2, 3) * GiNaC::exp(-GiNaC::numeric(3, 2) * l)
+                           * GiNaC::cos(GiNaC::sqrt(GiNaC::ex(3)) / 2 * l);
+    EXPECT_TRUE((real - expected).expand().is_zero());
+    EXPECT_TRUE(Dist::realForm(real).is_equal(real));
+
+    GiNaC::ex notReal = GiNaC::exp(GiNaC::I * l);
+    EXPECT_TRUE(Dist::realForm(notReal).is_equal(notReal));
+    GiNaC::ex unsplittable = GiNaC::log(GiNaC::I * l);
+    EXPECT_TRUE(Dist::realForm(unsplittable).is_equal(unsplittable));
+
+    Dist dist("exp(l*(x-1))*(exp(2/3*I*Pi*y) + exp(-2/3*I*Pi*y))", "l");
+    Dist realDist = dist.realForm();
+    EXPECT_FALSE(Dist::hasComplexNumbers(realDist.gf()));
+    EXPECT_TRUE(realDist.isKnownAsParam("l"));
+    EXPECT_EQ(realDist, Dist("2*exp(l*(x-1))*cos(2/3*Pi*y)", "l"));
+}

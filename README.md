@@ -65,6 +65,27 @@ expanded), e.g. `(1-p)^2/4` and `1/4-1/2*p+1/4*p^2` have the same canonical form
 symbols, which decides the order of terms and factors and the sign of sums that are factors (GiNaC rewrites
 `c*(a-b)^k` as `(-1)^k*c*(b-a)^k` when `a` comes first).
 
+### Real form
+
+GiNaC writes some real values with complex numbers, e.g. the roots of unity in a Poisson distribution taken modulo 3:
+`1/3+1/3*exp((-1+exp((2/3*I)*Pi))*l)+1/3*exp(l*(-1+exp((4/3*I)*Pi)))`. `real_form` rewrites such values without
+complex numbers, with `exp`, `cos`, `sin` and exact constants:
+
+```
+prodigy_ginac.real_form("1/3+1/3*exp((-1+exp(2/3*I*Pi))*l)+1/3*exp(l*(-1+exp(4/3*I*Pi)))", ["l"])
+# '1/3+2/3*exp(-3/2*l)*cos(1/2*sqrt(3)*l)'
+prodigy_ginac.real_form(dist)          # or dist.real_form(): the gf of a Dist, same symbol table and assumptions
+prodigy_ginac.real_form("exp(I*l)", ["l"])     # not real: 'exp(I*l)', unchanged
+prodigy_ginac.is_real_form("exp(I*l)", ["l"])  # False; also is_real_form(dist) and dist.is_real_form()
+```
+
+The expression is split into real and imaginary part by identities (Euler's formula `exp(a+I*b) = exp(a)*(cos(b)+I*sin(b))`,
+products, integer powers, `cos` and `sin` of complex arguments); the imaginary part is dropped only if it is zero
+symbolically, exactly, never by numerical evaluation. Otherwise the expression is returned unchanged, so
+`is_real_form` of the result tells whether it worked: it is true if and only if the expression contains no complex
+number, i.e. its `expression_tree` has no `complex` node. Expressions that are real only by identities such as
+`sin(x)^2 + cos(x)^2 = 1`, or that contain `log` or non-integer powers of complex numbers, are not rewritten.
+
 Before it was published on PyPI, the module was installed from Git as `pygin` (version 1.0); the package `pygin` on PyPI
 is an unrelated project.
 
