@@ -128,6 +128,11 @@ PYBIND11_MODULE(prodigy_ginac, m) {
             .def("normalize", &Dist::normalize)
             .def("canonical", [](const Dist& dist) { return dist.canonical(); },
                  "the distribution with its gf as one fraction, numerator and denominator expanded and without common factor")
+            .def("real_form", [](const Dist& dist) { return dist.realForm(); },
+                 "the distribution with its gf without complex numbers if its imaginary part is zero symbolically, "
+                 "otherwise unchanged (see real_form)")
+            .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); },
+                 "whether the gf contains no complex numbers")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
@@ -209,6 +214,44 @@ PYBIND11_MODULE(prodigy_ginac, m) {
             return toString(Dist::canonical(parseExpression(s, params))); }, py::arg("expression"),
          py::arg("params") = std::vector<string>(),
          "the expression 's' as one fraction, numerator and denominator expanded and without common factor")
+    .def("real_form", [](const Dist& dist) { return dist.realForm(); }, py::arg("dist"),
+         "'dist' with its gf rewritten without complex numbers (Euler's formula, cos and sin) if its imaginary part is "
+         "zero symbolically, otherwise 'dist' unchanged; is_real_form tells which")
+    .def("real_form", [](const string& s, const std::vector<string>& params) {
+            return toString(Dist::realForm(parseExpression(s, params))); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "the expression 's' rewritten without complex numbers if its imaginary part is zero symbolically, otherwise "
+         "'s' unchanged (as GiNaC prints it); is_real_form tells which")
+    .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); }, py::arg("dist"),
+         "whether the gf of 'dist' contains no complex numbers")
+    .def("is_real_form", [](const string& s, const std::vector<string>& params) {
+            return !Dist::hasComplexNumbers(parseExpression(s, params)); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "whether the expression 's' contains no complex numbers")
+    // for tests only: 's' with the names in 'values' as parameters, substituted by the exact values; returns the
+    // exact result as GiNaC prints it and the real and imaginary part of its numerical value with 'digits' digits
+    .def("_evaluate", [](const string& s, const std::map<string, string>& values, int digits) {
+            std::vector<string> names;
+            for (const auto& entry : values) {
+                names.push_back(entry.first);
+            }
+            ex e = parseExpression(s, names);
+            GiNaC::exmap substitution;
+            std::map<string, ex> table;
+            for (auto it = e.preorder_begin(); it != e.preorder_end(); ++it) {
+                if (GiNaC::is_a<GiNaC::symbol>(*it) && values.count(GiNaC::ex_to<GiNaC::symbol>(*it).get_name())) {
+                    substitution[*it] = Dist::parse(values.at(GiNaC::ex_to<GiNaC::symbol>(*it).get_name()), table);
+                }
+            }
+            ex exact = e.subs(substitution);
+            struct DigitsGuard {
+                long previous = GiNaC::Digits;
+                ~DigitsGuard() { GiNaC::Digits = previous; }
+            } guard;
+            GiNaC::Digits = digits;
+            ex value = exact.evalf();
+            return py::make_tuple(toString(exact), toString(value.real_part()), toString(value.imag_part()));
+         })
     // for tests only: floats do not come out of the parser, since it reads decimals exactly
     .def("_expression_tree_evalf", [](const string& s) { return expressionTree(parseExpression(s, {}).evalf()); });
 
