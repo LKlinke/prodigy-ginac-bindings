@@ -119,7 +119,8 @@ def test_poisson_mod_n_masses_exactly():
     ("exp(22/5*I*Pi) + exp(-2/5*I*Pi)", "-1/2+1/2*sqrt(5)"),
     # -exp(3/5*I*Pi) = exp(-2/5*I*Pi): conjugate terms that differ by the factor -1 = exp(I*Pi)
     ("exp(2/5*I*Pi) - exp(3/5*I*Pi)", "-1/2+1/2*sqrt(5)"),
-    ("exp(I*l + 2/5*I*Pi) - exp(-I*l + 3/5*I*Pi)", "2*cos(l + 2/5*Pi)"),
+    # which of b and -b is the angle depends on GiNaC's symbol order, and canonical does not use cos(-b) = cos(b)
+    ("exp(I*l + 2/5*I*Pi) - exp(-I*l + 3/5*I*Pi)", ("2*cos(l + 2/5*Pi)", "2*cos(-l - 2/5*Pi)")),
     ("(1+I*l)^3 + (1-I*l)^3", "2-6*l^2"),
     ("1/(1+I*l) + 1/(1-I*l)", "2/(1+l^2)"),
     ("exp(I*l)^2 + exp(-2*I*l)", "2*cos(2*l)"),
@@ -130,7 +131,8 @@ def test_poisson_mod_n_masses_exactly():
 def test_exact_rewrites(s, expected):
     real = pg.real_form(s, ["l"])
     assert pg.is_real_form(real, ["l"])
-    assert pg.canonical(f"({real}) - ({expected})", ["l"]) == "0", real
+    alternatives = expected if isinstance(expected, tuple) else (expected,)
+    assert any(pg.canonical(f"({real}) - ({e})", ["l"]) == "0" for e in alternatives), real
     for l in POINTS_L:
         _assert_same_value(s, real, {"l": l})
 
