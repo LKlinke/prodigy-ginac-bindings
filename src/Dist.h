@@ -214,6 +214,11 @@ namespace prodigy {
 
         const ex& gf() const;
 
+        /*
+         * the gf in the form operator<< prints it: GiNaC's normal() of gf(), never expanded further
+         */
+        ex printedGf() const;
+
         const std::vector<std::shared_ptr<Assumption>> getAssumptions() const;
 
         const Dist setAssumptions(const std::vector<std::shared_ptr<Assumption>>& assumptions) const;

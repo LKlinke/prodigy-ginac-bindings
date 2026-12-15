@@ -4,6 +4,7 @@
 
 #include <DistributionFactory.h>
 #include "gtest/gtest.h"
+#include <sstream>
 
 using namespace std;
 using namespace prodigy;
@@ -305,6 +306,23 @@ TEST(Dist, canonical) {
     EXPECT_TRUE(c.numer().is_polynomial(x) && c.denom().is_polynomial(x));
     EXPECT_EQ(c.denom().degree(x), 2);
     EXPECT_EQ(c.numer().degree(x), 1);
+}
+
+// printedGf: the gf as operator<< prints it (normal(), not expanded); the expression tree of the bindings walks it
+TEST(Dist, printedGf) {
+    Dist factored("(1-p)^25*(1-q)^25*x", std::vector<std::string>{"p", "q"});
+    EXPECT_TRUE(GiNaC::is_a<GiNaC::mul>(factored.printedGf()));
+    EXPECT_EQ(factored.printedGf().nops(), 3);
+    // the analysis of Prodigy's example poor_scale: x = geometric(1/2); if (x > 1000) { skip; } else { x = 0; }
+    Dist geometric = DistributionFactory::geometric("x", "1/2");
+    Dist poorScale = geometric.filterGreater("x", "1000") + geometric.filterLeq("x", "1000").updateVar("x", "0");
+    std::stringstream printed;
+    printed << poorScale;
+    std::stringstream tree;
+    tree << poorScale.printedGf();
+    EXPECT_EQ(printed.str(), tree.str());
+    EXPECT_LT(printed.str().size(), 1000);
+    EXPECT_TRUE((poorScale.printedGf() - poorScale.gf()).normal().is_zero());
 }
 
 // realForm: complex-written real values without complex numbers, and unchanged if the imaginary part is not zero
