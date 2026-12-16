@@ -267,3 +267,82 @@ def _unsigned(t):
     if kind == "power":
         return ("power", _unsigned(t[1]), t[2])
     return t
+
+
+# expression_tree(dist) is the form str(dist) prints (GiNaC's normal() of the gf), never an expanded one: Prodigy
+# prints results from the tree, often without canonical() (too expensive, and GiNaC cannot be interrupted)
+
+def _nodes(t):
+    kind = t[0]
+    if kind in ("add", "mul"):
+        return 1 + sum(_nodes(c) for c in t[1])
+    if kind == "power":
+        return 1 + _nodes(t[1]) + _nodes(t[2])
+    if kind == "function":
+        return 1 + sum(_nodes(c) for c in t[2])
+    return 1
+
+
+def _terms(t):
+    """the number of summands in all sums of t"""
+    kind = t[0]
+    if kind == "add":
+        return len(t[1]) + sum(_terms(c) for c in t[1])
+    if kind == "mul":
+        return sum(_terms(c) for c in t[1])
+    if kind == "power":
+        return _terms(t[1]) + _terms(t[2])
+    return 0
+
+
+_POINTS = [{"x": Fraction(1, 3), "y": Fraction(2, 5), "p": Fraction(2, 7), "q": Fraction(3, 8)},
+           {"x": Fraction(-5, 2), "y": Fraction(7, 3), "p": Fraction(9, 4), "q": Fraction(-1, 6)},
+           {"x": Fraction(7, 11), "y": Fraction(-3, 4), "p": Fraction(-1, 5), "q": Fraction(5, 9)}]
+
+
+def _poor_scale():
+    # pgfexamples/control_flow/poor_scale.ppy of Prodigy, as its analysis computes it:
+    # x = geometric(1/2); if (x > 1000) { skip; } else { x = 0; }
+    d = pg.geometric("x", "1/2")
+    return d.filterGreater("x", "1000") + d.filterLeq("x", "1000").update_var("x", "0")
+
+
+def _printed_dists():
+    return [
+        ("factored", pg.Dist("(1-p)^25*(1-q)^25*x", ["p", "q"])),
+        ("geometric", pg.geometric("x", "p")),
+        ("product", pg.geometric("x", "1/2") * pg.geometric("y", "1/3")),
+        ("sum of fractions", pg.Dist("1/(2-x) - 1/(2-x)^2")),
+        ("bernoulli", pg.Dist("p*x + (1-p)", ["p"])),
+        ("filtered", pg.geometric("x", "1/2").filterGreater("x", "20")),
+        ("updated", pg.geometric("x", "p").update_var("y", "x")),
+        ("poor_scale", _poor_scale()),
+    ]
+
+
+def test_factored_dist_keeps_its_structure():
+    d = pg.Dist("(1-p)^25*(1-q)^25*x", ["p", "q"])
+    kind, factors = pg.expression_tree(d)
+    assert kind == "mul"
+    assert sorted(f[0] for f in factors) == ["power", "power", "symbol"]
+    assert all(f[2] == ("integer", "25") for f in factors if f[0] == "power")
+    assert _terms(pg.expression_tree(d)) == 4  # two sums of two terms, not 676 terms
+
+
+@pytest.mark.parametrize("name, d", _printed_dists(), ids=[name for name, _ in _printed_dists()])
+def test_tree_is_the_printed_form(name, d):
+    t = pg.expression_tree(d)
+    params = [p for p in ("p", "q") if d.is_known_as_param(p)]
+    printed = tree(str(d), params)
+    assert all(_value(t, env) == _value(printed, env) for env in _POINTS)
+    # parsing str(d) creates the symbols anew, which may flip the sign of sum factors (see Dist::canonical)
+    assert _same_up_to_sign(t, printed)
+    assert _terms(t) <= _terms(printed)
+
+
+def test_poor_scale_tree_is_compact():
+    d = _poor_scale()
+    assert len(str(d)) < 1000
+    assert _nodes(pg.expression_tree(d)) < 30  # the expanded series has more than 5000 nodes
+    assert _same_up_to_sign(pg.expression_tree(d), tree(str(d)))
+

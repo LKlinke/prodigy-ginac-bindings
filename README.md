@@ -39,7 +39,7 @@ without parsing, `expression_tree` returns the GiNaC expression as nested tuples
 prodigy_ginac.expression_tree("p*x^2 + (1-p)", ["p"])  # a string, parsed as Dist(s, ["p"]) parses its gf
 # ('add', [('mul', [('power', ('symbol', 'x'), ('integer', '2')), ('symbol', 'p')]),
 #          ('mul', [('symbol', 'p'), ('integer', '-1')]), ('integer', '1')])
-prodigy_ginac.expression_tree(dist)                    # the gf of a Dist, as GiNaC stores it
+prodigy_ginac.expression_tree(dist)                    # the gf of a Dist, in the form str(dist) prints it
 dist.mass_tree(), dist.E_tree("x"), dist.get_terms_tree({"x"})  # mass, E and get_terms as trees
 ```
 
@@ -58,6 +58,8 @@ dist.mass_tree(), dist.E_tree("x"), dist.get_terms_tree({"x"})  # mass, E and ge
 
 Children are in GiNaC's order, which depends on the order in which the symbols were created, not on their names.
 GiNaC reads `Pi`, `Euler` and `Catalan` as constants, so they cannot be parameter names (`ValueError`, as for `Dist`).
+`expression_tree(dist)` is the expression `str(dist)` prints, GiNaC's `normal()` of the gf, which is never expanded
+further; `mass_tree`, `E_tree` and `get_terms_tree` are the expressions `mass`, `E` and `get_terms` print.
 
 `canonical(dist)` (or `dist.canonical()`) and `canonical(s, params)` return the canonical form: one fraction whose
 numerator and denominator are expanded and have no common factor (GiNaC's `normal()` with numerator and denominator

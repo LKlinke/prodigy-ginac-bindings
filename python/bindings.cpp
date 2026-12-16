@@ -202,8 +202,8 @@ PYBIND11_MODULE(prodigy_ginac, m) {
     .def("find_symbols", &Dist::find_symbols)
     .def("evaluate", &Dist::evaluate)
     .def("nth_root", &Dist::nthRoot)
-    .def("expression_tree", [](const Dist& dist) { return expressionTree(dist.gf()); }, py::arg("dist"),
-         "the gf of 'dist' as nested tuples, as GiNaC stores it (str(dist) prints its canonical form instead)")
+    .def("expression_tree", [](const Dist& dist) { return expressionTree(dist.printedGf()); }, py::arg("dist"),
+         "the gf of 'dist' as nested tuples, in the form str(dist) prints it (GiNaC's normal(), not expanded)")
     .def("expression_tree", [](const string& s, const std::vector<string>& params) {
             return expressionTree(parseExpression(s, params)); }, py::arg("expression"),
          py::arg("params") = std::vector<string>(),

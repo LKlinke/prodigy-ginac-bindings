@@ -419,6 +419,10 @@ namespace prodigy {
         return _gf;
     }
 
+    ex Dist::printedGf() const {
+        return _gf.normal();
+    }
+
     const std::vector<std::shared_ptr<Assumption>> Dist::getAssumptions() const {
         return assumptions;
     }
@@ -1768,7 +1772,7 @@ namespace prodigy {
     /* operators */
 
     std::ostream &operator<<(std::ostream &os, const Dist &dist) {
-        os << dist._gf.normal();
+        os << dist.printedGf();
         return os;
     }
 
