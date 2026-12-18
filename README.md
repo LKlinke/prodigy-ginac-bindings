@@ -30,6 +30,11 @@ dist = prodigy_ginac.geometric("x", "1/2")
 e = dist.E("x")  # e becomes 1, the expected value of the 1/2-geometric distribution
 ```
 
+Expressions are read by GiNaC's parser; decimals are read exactly (`0.1` is `1/10`), and powers may be written `^` or
+`**`. Evaluating a gf at 1 (mass, marginals, assignments) cancels removable singularities: rational ones with
+`normal()`, others such as `(1-x)*log(1-x)` or `(log(2-n*x)-log(2-n))/(n*(1-x))` by the constant term of the series
+at 1; a pole or a divergent logarithm raises `ValueError`.
+
 ### Expression trees
 
 Results are strings, e.g. `dist.mass()`, `dist.E("x")` and `str(dist)`. To convert them into another representation
@@ -65,7 +70,9 @@ further; `mass_tree`, `E_tree` and `get_terms_tree` are the expressions `mass`, 
 numerator and denominator are expanded and have no common factor (GiNaC's `normal()` with numerator and denominator
 expanded), e.g. `(1-p)^2/4` and `1/4-1/2*p+1/4*p^2` have the same canonical form. It is unique up to the order of the
 symbols, which decides the order of terms and factors and the sign of sums that are factors (GiNaC rewrites
-`c*(a-b)^k` as `(-1)^k*c*(b-a)^k` when `a` comes first).
+`c*(a-b)^k` as `(-1)^k*c*(b-a)^k` when `a` comes first). `normal(dist)` (or `dist.normal()`) and `normal(s, params)`
+return GiNaC's `normal()` itself, which keeps factors such as `(1-p)^2`; `numer_denom(dist)` and `numer_denom(s, params)`
+its numerator and denominator.
 
 ### Real form
 

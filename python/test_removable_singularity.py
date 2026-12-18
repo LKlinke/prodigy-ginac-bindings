@@ -26,3 +26,33 @@ def test_mass():
 def test_genuine_pole_still_raises():
     with pytest.raises(ValueError):
         pg.Dist("x/(1-x)").update_var("x", "5")
+
+
+# Removable singularities of non-rational gfs at x = 1 (issues #24 and #35): normal() does not cancel them, the value
+# is the constant term of the series at x = 1
+
+
+def test_logarithm_after_uniform_up_to_an_unbounded_bound():
+    # x = unif(0, n) after n = geometric(1/2) (Prodigy's uniform operator); the limit at x = 1 is 1/(2-n)
+    d = pg.Dist("(log(2-n*x)-log(2-n))/(n*(1-x))")
+    assert d.marginal("n") == pg.Dist("1/(2-n)")
+    assert d.update_var("x", "0") == pg.Dist("1/(2-n)")
+    assert d.update_var("x", "n") == pg.Dist("1/(2-n*x)")
+
+
+@pytest.mark.parametrize("k", [1, 2, 3])
+@pytest.mark.parametrize("r", ["1", "1/x", "x/(2-x)", "(1+x^2)/(3-x)^2"])
+def test_mass_with_vanishing_logarithm(k, r):
+    # (1-x)^k * log(1-x) * r(x) -> 0 at x = 1 for rational r without a pole at 1
+    assert pg.Dist(f"1 + (1-x)^{k}*log(1-x)*({r})").mass() == "1"
+    assert pg.Dist(f"y/2 + y*(1-x)^{k}*log(1-x)*({r}) + 1/2").mass() == "1"
+
+
+def test_mass_of_the_gf_of_prodigy_608():
+    assert pg.Dist("1 + (1-x)/x*log(1-x)").mass() == "1"
+
+
+@pytest.mark.parametrize("gf", ["log(1-x)", "(1+x)*log(1-x)", "log(1-x)/(1-x)", "sqrt(1-x)/(1-x)", "1/(1-x)"])
+def test_divergent_values_still_raise(gf):
+    with pytest.raises(ValueError):
+        pg.Dist(gf).mass()
