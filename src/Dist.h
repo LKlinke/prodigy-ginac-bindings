@@ -208,6 +208,12 @@ namespace prodigy {
          */
         Dist withGf(const ex& gf) const;
 
+        /*
+         * the registered variable or parameter 'name', or a new variable (possymbol) of that name if it is not known
+         * throws std::invalid_argument if 'name' is not a symbol name (e.g. "2*x" or "Pi")
+         */
+        ex symbolNamed(const std::string& name) const;
+
     public:
 
         /* public member functions */
@@ -297,6 +303,27 @@ namespace prodigy {
          * returns *this with its gf in real form (see realForm(const ex&)); same assumptions and symbol table
          */
         Dist realForm() const;
+
+        /*
+         * the distribution whose gf is the integral of the gf in 'var' from 0 to 'var' (see integralFromZero in
+         * Integration.h), checked to be analytic at the origin of the variables; same symbol table, no assumptions
+         * 'var' is the variable or parameter of that name; an unknown name is a new variable
+         * throws integration_error (NotImplementedError in python) outside the classes or if the check fails
+         */
+        Dist integralFromZero(const std::string& var) const;
+
+        /*
+         * the distribution whose gf is the derivative of the gf in 'var'; same symbol table, no assumptions
+         * 'var' is the variable or parameter of that name; for a name that does not occur the gf is 0
+         */
+        Dist diff(const std::string& var) const;
+
+        /*
+         * the distribution whose gf is the gf with 'var' replaced by the expression 'by' (e.g. n by n*x); same symbol
+         * table, names in 'by' that are not known are new variables; no assumptions
+         * 'var' is the variable or parameter of that name; for a name that does not occur the gf is unchanged
+         */
+        Dist subs(const std::string& var, const std::string& by) const;
 
         /*
          * returns marginal distribution in given variable(s)

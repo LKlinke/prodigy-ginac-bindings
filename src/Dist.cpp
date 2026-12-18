@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numeric>
 #include "Dist.h"
+#include "Integration.h"
 #include "macros.h"
 #include <cassert>
 #include <cctype>
@@ -761,6 +762,41 @@ namespace prodigy {
         Dist result(*this);
         result.setGf(realForm(result._gf));
         return result;
+    }
+
+    ex Dist::symbolNamed(const std::string &name) const {
+        if (isKnownAsParam(name)) {
+            return _params.at(name);
+        }
+        if (isKnownAsVar(name)) {
+            return _vars.at(name);
+        }
+        str2sym table;
+        ex sym = parse(name, table);
+        if (!is_a<symbol>(sym)) {
+            throw std::invalid_argument(name + " is not the name of a variable or parameter");
+        }
+        return sym;
+    }
+
+    Dist Dist::integralFromZero(const std::string &var) const {
+        ex k = symbolNamed(var);
+        exset variables;
+        for (const auto &entry : _vars) {
+            variables.insert(entry.second);
+        }
+        if (!isKnownAsParam(var)) {
+            variables.insert(k);
+        }
+        return withGf(prodigy::integralFromZero(_gf, ex_to<symbol>(k), variables));
+    }
+
+    Dist Dist::diff(const std::string &var) const {
+        return withGf(_gf.diff(ex_to<symbol>(symbolNamed(var))));
+    }
+
+    Dist Dist::subs(const std::string &var, const std::string &by) const {
+        return withGf(_gf.subs(symbolNamed(var) == parseWithKnownSymbs(by), subs_options::no_pattern));
     }
 
     Dist Dist::marginal(const std::string &x) const {

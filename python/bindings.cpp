@@ -1,9 +1,11 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h> // for STL containers
+#include <algorithm>
 #include <sstream>
 
 #include "DistributionFactory.h"
+#include "Integration.h"
 
 #define STRINGIFY(x) #x
 #define MACRO_STRINGIFY(x) STRINGIFY(x)
@@ -101,6 +103,30 @@ ex parseExpression(const string& s, const std::vector<string>& params) {
     return Dist::parse(s, table);
 }
 
+// the integral of 's' in 'var' from 0 (see integralFromZero), parsed as Dist(s, params) parses its gf; the origin
+// for the analyticity check is that of all names that are not in 'params' (and of 'var' if it is not a parameter)
+ex integralOfExpression(const string& s, const string& var, const std::vector<string>& params) {
+    std::map<string, ex> table;
+    for (const auto& p : params) {
+        if (!GiNaC::is_a<GiNaC::symbol>(Dist::parse(p, table, false))) {
+            throw std::invalid_argument("parameter " + p + " is not a symbol");
+        }
+    }
+    ex e = Dist::parse(s, table);
+    ex k = Dist::parse(var, table);
+    if (!GiNaC::is_a<GiNaC::symbol>(k)) {
+        throw std::invalid_argument("variable " + var + " is not a symbol");
+    }
+    GiNaC::exset variables;
+    for (const auto& entry : table) {
+        if (std::find(params.begin(), params.end(), entry.first) == params.end() &&
+            GiNaC::is_a<GiNaC::symbol>(entry.second)) {
+            variables.insert(entry.second);
+        }
+    }
+    return integralFromZero(e, GiNaC::ex_to<GiNaC::symbol>(k), variables);
+}
+
 PYBIND11_MODULE(prodigy_ginac, m) {
     m.doc() = "python bindings of prodigy_ginac - a library for manipulating distributions through generating functions";
 
@@ -111,6 +137,8 @@ PYBIND11_MODULE(prodigy_ginac, m) {
             PyErr_SetString(PyExc_NotImplementedError, e.what());
         }
     });
+    // registered after the translator above, so it is tried first
+    py::register_exception<integration_error>(m, "IntegrationError", PyExc_NotImplementedError);
 
     py::class_<Dist>(m, "Dist")
             .def(py::init())
@@ -133,6 +161,17 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                  "otherwise unchanged (see real_form)")
             .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); },
                  "whether the gf contains no complex numbers")
+            .def("integral_from_zero", [](const Dist& dist, const string& var) { return dist.integralFromZero(var); },
+                 py::arg("var"),
+                 "the distribution whose gf is the integral of the gf in 'var' from 0 to 'var', checked by "
+                 "differentiation, its value at 0 and analyticity at the origin; raises IntegrationError (a "
+                 "NotImplementedError) for integrands outside the classes (see integral_from_zero)")
+            .def("diff", [](const Dist& dist, const string& var) { return dist.diff(var); }, py::arg("var"),
+                 "the distribution whose gf is the derivative of the gf in the variable or parameter 'var'")
+            .def("subs", [](const Dist& dist, const string& var, const string& by) { return dist.subs(var, by); },
+                 py::arg("var"), py::arg("by"),
+                 "the distribution whose gf is the gf with the variable or parameter 'var' replaced by the expression "
+                 "'by' (e.g. subs(\"n\", \"n*x\")); names in 'by' that are not known are new variables")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
@@ -222,6 +261,19 @@ PYBIND11_MODULE(prodigy_ginac, m) {
          py::arg("params") = std::vector<string>(),
          "the expression 's' rewritten without complex numbers if its imaginary part is zero symbolically, otherwise "
          "'s' unchanged (as GiNaC prints it); is_real_form tells which")
+    .def("integral_from_zero", [](const Dist& dist, const string& var) { return dist.integralFromZero(var); },
+         py::arg("dist"), py::arg("var"),
+         "'dist' with its gf integrated in 'var' from 0 to 'var' (see Dist.integral_from_zero)")
+    .def("integral_from_zero", [](const string& s, const string& var, const std::vector<string>& params) {
+            return toString(integralOfExpression(s, var, params)); }, py::arg("expression"), py::arg("var"),
+         py::arg("params") = std::vector<string>(),
+         "the integral of 's' in 'var' from 0 to 'var', 's' parsed as Dist(s, params) parses its gf. Classes: rational "
+         "functions whose denominator factors into factors of degree <= 1 in 'var' (partial fractions; simple poles "
+         "give log(P) - log(P(0)) with P(0) > 0), p*exp(c*var) with p polynomial in 'var' and c a rational number, and "
+         "q*log(a + b*var) with q polynomial in 'var'. Every result is checked: its derivative is 's' and its value at "
+         "0 is 0 exactly, and it is analytic at the origin of the variables (all names not in 'params'), so it holds "
+         "for every value of the parameters. Raises IntegrationError (a NotImplementedError) naming the integrand "
+         "otherwise; never an approximate result")
     .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); }, py::arg("dist"),
          "whether the gf of 'dist' contains no complex numbers")
     .def("is_real_form", [](const string& s, const std::vector<string>& params) {
