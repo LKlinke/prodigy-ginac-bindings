@@ -166,6 +166,12 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                  "the distribution whose gf is the integral of the gf in 'var' from 0 to 'var', checked by "
                  "differentiation, its value at 0 and analyticity at the origin; raises IntegrationError (a "
                  "NotImplementedError) for integrands outside the classes (see integral_from_zero)")
+            .def("diff", [](const Dist& dist, const string& var) { return dist.diff(var); }, py::arg("var"),
+                 "the distribution whose gf is the derivative of the gf in the variable or parameter 'var'")
+            .def("subs", [](const Dist& dist, const string& var, const string& by) { return dist.subs(var, by); },
+                 py::arg("var"), py::arg("by"),
+                 "the distribution whose gf is the gf with the variable or parameter 'var' replaced by the expression "
+                 "'by' (e.g. subs(\"n\", \"n*x\")); names in 'by' that are not known are new variables")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
