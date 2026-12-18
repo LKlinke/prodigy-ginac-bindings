@@ -299,6 +299,14 @@ namespace prodigy {
         Dist realForm() const;
 
         /*
+         * the distribution whose gf is the integral of the gf in 'var' from 0 to 'var' (see integralFromZero in
+         * Integration.h), checked to be analytic at the origin of the variables; same symbol table, no assumptions
+         * 'var' is the variable or parameter of that name; an unknown name is a new variable
+         * throws integration_error (NotImplementedError in python) outside the classes or if the check fails
+         */
+        Dist integralFromZero(const std::string& var) const;
+
+        /*
          * returns marginal distribution in given variable(s)
          */
         Dist marginal(const std::string& x) const;

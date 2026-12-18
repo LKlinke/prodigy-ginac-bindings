@@ -4,7 +4,8 @@ add_library(${BINARY}_lib STATIC
         Dist.h Dist.cpp
         DistributionFactory.h DistributionFactory.cpp
         Exceptions.h macros.h troolean.h troolean.cpp
-        Assumptions.h Assumptions.cpp)
+        Assumptions.h Assumptions.cpp
+        Integration.h Integration.cpp)
 target_link_libraries(${BINARY}_lib PUBLIC ${GINAC_LIBRARIES})
 
 if (PRODIGY_GINAC_BUILD_DEMO)

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numeric>
 #include "Dist.h"
+#include "Integration.h"
 #include "macros.h"
 #include <cassert>
 #include <cctype>
@@ -761,6 +762,25 @@ namespace prodigy {
         Dist result(*this);
         result.setGf(realForm(result._gf));
         return result;
+    }
+
+    Dist Dist::integralFromZero(const std::string &var) const {
+        ex k;
+        if (isKnownAsParam(var)) {
+            k = _params.at(var);
+        } else if (isKnownAsVar(var)) {
+            k = _vars.at(var);
+        } else {
+            k = possymbol(var);
+        }
+        exset variables;
+        for (const auto &entry : _vars) {
+            variables.insert(entry.second);
+        }
+        if (!isKnownAsParam(var)) {
+            variables.insert(k);
+        }
+        return withGf(prodigy::integralFromZero(_gf, ex_to<symbol>(k), variables));
     }
 
     Dist Dist::marginal(const std::string &x) const {
