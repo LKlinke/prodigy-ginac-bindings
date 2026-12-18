@@ -1,0 +1,47 @@
+# Small interface fixes: "**" in expressions (#27), normal() and numer_denom() (#25), messages of integer division
+# (#28) and iid (#28, #29)
+import pytest
+
+import prodigy_ginac as pg
+
+
+@pytest.mark.parametrize("python, ginac", [
+    ("x**2", "x^2"),
+    ("-x**2 + 1", "-(x^2) + 1"),
+    ("2*x**3*y**0.5", "2*x^3*y^(1/2)"),
+    ("(1-p)**2*x", "(1-p)^2*x"),
+])
+def test_power_operator_of_python(python, ginac):
+    assert pg.Dist(python, ["p"]) == pg.Dist(ginac, ["p"])
+    assert pg.find_symbols(python) == pg.find_symbols(ginac)
+
+
+def test_normal_keeps_factors_and_cancels():
+    assert pg.normal("(p*x - p)/(x^2 - 1)", ["p"]) == "p*(1+x)^(-1)"
+    numerator, denominator = pg.numer_denom("(p*x - p)/(x^2 - 1)", ["p"])
+    assert (numerator, denominator) == ("p", "1+x")
+    d = pg.Dist("(1-p)^2*x/(2-2*x) + (1-p)^2*x/(2-2*x)", ["p"])
+    assert d.normal() == d
+    assert pg.normal(d) == d
+    n, den = d.numer_denom()
+    assert n * pg.Dist("1/(1-x)") == d * den * pg.Dist("1/(1-x)")
+
+
+def test_division_message_names_the_values():
+    with pytest.raises(ValueError, match=r"z := x / y: 3 is not divisible by 2 \(x = 3, y = 2"):
+        pg.Dist("1/2*x^4*y^2 + 1/2*x^3*y^2").update_division("z", "x", "y", None)
+    with pytest.raises(ValueError, match="z := x / 2: 3 is not divisible by 2"):
+        pg.Dist("1/2*x^4 + 1/2*x^3").update_division("z", "x", "2", None)
+
+
+def test_iid_mass_above_and_below_one():
+    with pytest.raises(ValueError, match="mass 1, but its mass is 3/2, which is above 1"):
+        pg.Dist("x").updateIid("y", pg.Dist("3/4*n + 3/4"), "x")
+    with pytest.raises(ValueError, match="mass is 1/2, which is below 1"):
+        pg.Dist("x").updateIid("y", pg.Dist("1/4*n + 1/4"), "x")
+
+
+def test_iid_with_parametric_mass_composes():
+    # #29 case 1: the mass p + q is no proof that it differs from 1; the result holds where p + q = 1
+    r = pg.Dist("x").updateIid("y", pg.Dist("p*n + q", ["p", "q"]), "x")
+    assert r == pg.Dist("x*(p*y + q)", ["p", "q"])

@@ -39,6 +39,7 @@ TEST(Decimals, rewriting) {
     // integers, identifiers with digits or 'e', function names and comments are unchanged
     ASSERT_EQ(Dist::exactDecimals("12*x1 + e + exp(x2e5) + E1 + a_1e2 # 0.1"), "12*x1 + e + exp(x2e5) + E1 + a_1e2 # 0.1");
     ASSERT_EQ(Dist::exactDecimals("x1*0.25e1"), "x1*(5/2)");
+    ASSERT_EQ(Dist::exactDecimals("x**2*y ** 0.5 # a**b"), "x^2*y ^ (1/2) # a**b");
 }
 
 TEST(Decimals, identifiersWithDigits) {
