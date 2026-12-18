@@ -338,6 +338,16 @@ namespace prodigy {
         _gf = linkSymbs(gf);
     }
 
+    ex Dist::registeredVariable(const std::string &x) {
+        if (isKnownAsVar(x)) {
+            return _vars.at(x);
+        }
+        ex xExp = parseWithKnownSymbs(x);
+        EXPECTS(is_a<symbol>(xExp), x + " is not a variable name");
+        registerAsVar(ex_to<symbol>(xExp));
+        return xExp;
+    }
+
     Dist Dist::withGf(const ex &gf) const {
         Dist res;
         res._params = _params;
@@ -1747,6 +1757,64 @@ namespace prodigy {
         return result;
     }
 
+    /*
+     * the number of nodes of e, as gfSize counts them
+     */
+    static size_t exSize(const ex &e) {
+        size_t res = 0;
+        for (auto it = e.preorder_begin(); it != e.preorder_end(); ++it) {
+            res += 1;
+        }
+        return res;
+    }
+
+    /*
+     * the coefficient of x^k in p, a polynomial in x that is a sum of terms c*x^j with c free of x (as
+     * truncatedSeries returns it); other forms are expanded first
+     */
+    static ex coefficientOf(const ex &p, const ex &x, int k) {
+        ex res = 0;
+        for (size_t i = 0; i < (is_a<add>(p) ? p.nops() : 1); ++i) {
+            const ex term = is_a<add>(p) ? p.op(i) : p;
+            if (!term.is_polynomial(x) || term.degree(x) != term.ldegree(x)) {
+                return p.expand().coeff(x, k);
+            }
+            if (term.degree(x) == k) {
+                res += term.coeff(x, k);
+            }
+        }
+        return res;
+    }
+
+    /*
+     * gf - truncation, where truncation is the series of gf in x truncated to the terms of degree < order
+     * For gf = N/D with D depending on x this is x^order*Q/D: N - D*truncation = D*(gf - truncation) has no terms of
+     * degree < order, so only its coefficients of degree order .. max(deg N, order + deg D - 1) are computed (from
+     * the deg D highest terms of the truncation), without expanding the whole product. That form is used when it is
+     * smaller than the sum gf - truncation, e.g. x^1001*(1/2)^1001/(2-x) instead of 1002 terms for 1/(2-x) (#34).
+     */
+    static ex remainder(const ex &gf, const ex &x, const ex &truncation, int order) {
+        ex sum = gf - truncation;
+        ex nd = gf.numer_denom();
+        ex N = nd.op(0).expand();
+        ex D = nd.op(1).expand();
+        if (!D.has(x) || !N.is_polynomial(x) || !D.is_polynomial(x)) {
+            return sum;
+        }
+        int degD = D.degree(x);
+        int top = std::max(N.degree(x), order + degD - 1);
+        ex Q = 0;
+        for (int k = order; k <= top; ++k) {
+            ex c = N.coeff(x, k);
+            for (int i = k - order + 1; i <= degD; ++i) {
+                c -= D.coeff(x, i) * coefficientOf(truncation, x, k - i);
+            }
+            Q += c.normal() * GiNaC::pow(x, k - order);
+        }
+        ex fraction = GiNaC::pow(x, order) * Q / D;
+        return exSize(fraction) < exSize(sum) ? fraction : sum;
+    }
+
     Dist Dist::filterLess(const std::string &x, const std::string &e) const {
         EXPECTS(!isKnownAsParam(x), "given symbol " + x + " is a parameter");
         ex eExp = parseWithKnownSymbs(e);
@@ -1758,14 +1826,37 @@ namespace prodigy {
             return Dist("0");
         }
         Dist result(*this);
-        ex xExp = parseWithKnownSymbs(x);
-        // todo why not use parseWithKnownSymbols?
-        if(!result.isKnownAsVar(x)) {
-            result.registerAsVar(ex_to<symbol>(xExp));
-        } else {
-            xExp = result._vars.at(x);
-        }
+        ex xExp = result.registeredVariable(x);
         result.setGf(truncatedSeries(result._gf, xExp, order));
+        return result;
+    }
+
+    Dist Dist::filterGeq(const std::string &x, const std::string &e) const {
+        EXPECTS(!isKnownAsParam(x), "given symbol " + x + " is a parameter");
+        ex eExp = parseWithKnownSymbs(e);
+        EXPECTS(eExp.info(info_flags::nonnegint), "given expression must be non-neg int");
+
+        int order = ex_to<numeric>(eExp).to_int();
+        Dist result(*this);
+        ex xExp = result.registeredVariable(x);
+        if (order == 0) {
+            // every value is at least 0
+            return result;
+        }
+        result.setGf(remainder(result._gf, xExp, truncatedSeries(result._gf, xExp, order), order));
+        return result;
+    }
+
+    Dist Dist::filterEq(const std::string &x, const std::string &e) const {
+        EXPECTS(!isKnownAsParam(x), "given symbol " + x + " is a parameter");
+        ex eExp = parseWithKnownSymbs(e);
+        EXPECTS(eExp.info(info_flags::nonnegint), "given expression must be non-neg int");
+
+        int order = ex_to<numeric>(eExp).to_int();
+        Dist result(*this);
+        ex xExp = result.registeredVariable(x);
+        ex truncation = truncatedSeries(result._gf, xExp, order + 1);
+        result.setGf(coefficientOf(truncation, xExp, order) * GiNaC::pow(xExp, order));
         return result;
     }
 
