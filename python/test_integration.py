@@ -58,10 +58,20 @@ def test_measured_integrals_that_prodigy_declines_are_declined(case):
         pg.integral_from_zero(case["integrand"], case["var"], case["params"])
 
 
+def _ordered(t):
+    """t with the children of sums and products sorted: GiNaC's order depends on the creation order of the symbols"""
+    kind = t[0]
+    if kind in ("add", "mul"):
+        return (kind, sorted((_ordered(c) for c in t[1]), key=repr))
+    if kind == "power":
+        return (kind, _ordered(t[1]), _ordered(t[2]))
+    if kind == "function":
+        return (kind, t[1], [_ordered(c) for c in t[2]])
+    return t
+
+
 def _terms(expression):
-    """the terms of a sum as a set of their texts (GiNaC's order of terms depends on the creation order of symbols)"""
-    tree = pg.expression_tree(pg.Dist(expression))
-    return sorted(repr(t) for t in tree[1]) if tree[0] == "add" else [repr(tree)]
+    return _ordered(pg.expression_tree(expression))
 
 
 @pytest.mark.parametrize("integrand, var, expected", [
