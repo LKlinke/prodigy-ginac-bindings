@@ -85,3 +85,13 @@ def test_solve_parameters():
         (pg.Dist("a*exp(x-1)", ["a"]) - pg.Dist("exp(x-1)")).solve_parameters(["a"])
     with pytest.raises(ValueError):
         pg.Dist("a*x", ["a"]).solve_parameters(["x"])
+
+
+def test_denominator_filter():
+    # a = b = 1 solves the coefficient equations but makes the denominator identically zero: no proposal
+    assert pg.Dist("((a-b)*x + a-1)/((b-1)*x + a-b)", ["a", "b"]).solve_parameters(["a", "b"]) is None
+    # a partial solution whose denominator is zero only for some values of the free unknown is kept
+    solution = pg.Dist("(a+b-1)*x/(b-2)", ["a", "b"]).solve_parameters(["a", "b"])
+    assert len(solution) == 1
+    (name, value), = solution.items()
+    assert same(f"{value} + {'b' if name == 'a' else 'a'}", "1")

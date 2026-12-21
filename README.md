@@ -168,8 +168,11 @@ nonlinear systems are open ([#44](https://github.com/LKlinke/prodigy-ginac-bindi
 `dist.solve_parameters(unknowns)` (or `solve_parameters(dist, unknowns)`) solves the coefficient equations of the gf
 in its variables, i.e. those of the numerator of its normal form, which must be a polynomial in the variables
 (otherwise `NotImplementedError`); the unknowns are names of parameters (a variable raises `ValueError`), the result
-is as for `lsolve`. The values are proposals, not proofs: one may make a denominator of the gf zero, so a caller
-checks them, e.g. by substituting them with `subs`.
+is as for `lsolve`. A solution that makes the denominator of the normal form of the gf identically zero (for all
+values of the free unknowns and the other parameters) is none: `None`, e.g. for `((a-b)*x + a-1)/((b-1)*x + a-b)`,
+whose coefficient equations give `a = b = 1`. A partial solution is kept if the denominator is zero only for some
+values of the free unknowns. The values are proposals, not proofs: a caller checks them, e.g. by substituting them
+with `subs`.
 
 Before it was published on PyPI, the module was installed from Git as `pygin` (version 1.0); the package `pygin` on PyPI
 is an unrelated project.

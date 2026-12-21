@@ -929,7 +929,9 @@ namespace prodigy {
         for (const auto &entry : _vars) {
             variables.insert(entry.second);
         }
-        std::optional<exmap> solution = linearSolve(coefficientEquations(_gf, variables), unknownSymbols);
+        // a solution that makes the denominator of the normalised gf identically zero is none
+        std::optional<exmap> solution = linearSolve(coefficientEquations(_gf, variables), unknownSymbols,
+                                                    {_gf.normal().denom()});
         if (!solution) {
             return std::nullopt;
         }

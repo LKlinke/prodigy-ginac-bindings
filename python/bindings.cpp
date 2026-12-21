@@ -352,7 +352,8 @@ PYBIND11_MODULE(prodigy_ginac, m) {
          "values of the parameters 'unknowns' of 'dist' that make its gf zero as a function of the variables: the "
          "coefficient equations of the numerator of its normal form in the variables, solved by lsolve. A dict "
          "name -> value (in the parameters only), None if there is none; underdetermined: the free unknowns are left "
-         "out. Proposals, not proofs: a value may make a denominator zero. Raises NotImplementedError if the gf is "
+         "out. A solution that makes the denominator of the normal form identically zero is none (None). Proposals, "
+         "not proofs: a value may make the denominator zero for some values. Raises NotImplementedError if the gf is "
          "not rational in the variables or the equations are not linear in the unknowns, ValueError if a name is a "
          "variable")
     .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); }, py::arg("dist"),

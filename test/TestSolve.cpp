@@ -140,3 +140,19 @@ TEST(Solve, distSolveParameters) {
     EXPECT_THROW(Dist("a*x", {"a"}).solveParameters({"x"}), std::invalid_argument);
     EXPECT_THROW(Dist("a*x", {"a"}).solveParameters({"Pi"}), std::invalid_argument);
 }
+
+TEST(Solve, denominatorFilter) {
+    // the coefficient equations of ((a-b)*x + a-1)/((b-1)*x + a-b) give a = b = 1, which makes the denominator
+    // (no common factor with the numerator) identically zero: a spurious root, no solution
+    Dist spurious("((a-b)*x + a-1)/((b-1)*x + a-b)", {"a", "b"});
+    EXPECT_FALSE(spurious.solveParameters({"a", "b"}).has_value());
+    symbol a("a"), b("b");
+    EXPECT_FALSE(linearSolve({a - b, a - 1}, std::vector<ex>{a, b}, {a - b}).has_value());
+    // partial: (a+b-1)*x/(b-2) gives a = 1-b; the denominator b-2 is zero only for b = 2, so the solution is kept
+    auto partial = Dist("(a+b-1)*x/(b-2)", {"a", "b"}).solveParameters({"a", "b"});
+    ASSERT_TRUE(partial.has_value());
+    ASSERT_EQ(partial->size(), 1u);
+    // the same as a denominator for linearSolve: zero for all b after a = 1-b, the solution is dropped
+    EXPECT_FALSE(linearSolve({a + b - 1}, std::vector<ex>{a, b}, {a + b - 1}).has_value());
+    EXPECT_TRUE(linearSolve({a + b - 1}, std::vector<ex>{a, b}, {b - 2}).has_value());
+}

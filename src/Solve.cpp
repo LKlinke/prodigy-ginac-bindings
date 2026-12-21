@@ -67,7 +67,8 @@ namespace prodigy {
 
     }
 
-    std::optional<exmap> linearSolve(const std::vector<ex>& equations, const std::vector<ex>& unknownSymbols) {
+    std::optional<exmap> linearSolve(const std::vector<ex>& equations, const std::vector<ex>& unknownSymbols,
+                                     const std::vector<ex>& denominators) {
         lst unknowns;
         for (const auto& u : unknownSymbols) {
             if (!is_a<symbol>(u)) {
@@ -110,6 +111,17 @@ namespace prodigy {
             if (!equation.op(0).subs(all, subs_options::no_pattern).normal().is_zero()) {
                 throw not_implemented_error("lsolve's solution " + text(ex_to<lst>(solved)) +
                                             " fails the check on the equation " + text(equation.op(0)) + " = 0");
+            }
+        }
+        // no proposal that makes a denominator identically zero (for all values of the free unknowns and the other
+        // symbols); the equations' own denominators are free of the unknowns (linearity), checked all the same
+        std::vector<ex> allDenominators(denominators);
+        for (const auto& equation : equations) {
+            allDenominators.push_back(equation.normal().denom());
+        }
+        for (const auto& denominator : allDenominators) {
+            if (denominator.subs(all, subs_options::no_pattern).normal().is_zero()) {
+                return std::nullopt;
             }
         }
         return solution;
