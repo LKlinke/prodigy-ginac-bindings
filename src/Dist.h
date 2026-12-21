@@ -209,6 +209,11 @@ namespace prodigy {
         Dist withGf(const ex& gf) const;
 
         /*
+         * the variable x, registered as a variable if it is not known yet (as the filters do)
+         */
+        ex registeredVariable(const std::string& x);
+
+        /*
          * the registered variable or parameter 'name', or a new variable (possymbol) of that name if it is not known
          * throws std::invalid_argument if 'name' is not a symbol name (e.g. "2*x" or "Pi")
          */
@@ -482,13 +487,23 @@ namespace prodigy {
          * geq: x >= e
          * eq: x = e
          * neq: x != e
+         * e must be a non-negative integer
+         *
+         * less and leq return the truncated series: the expanded polynomial of the terms with x < e, because that is
+         * the form in which a finite support is visible without further work (isFiniteSupport checks the gf as it is
+         * stored, getTerms and isPolynomial need normal() otherwise, which for a closed form of a truncation means a
+         * gcd of a polynomial of degree e); its size grows with e
+         * greater and geq return the remainder gf - (truncated series), which for a gf N/D with D depending on x is
+         * written as one fraction (N - D*truncation)/D when that is smaller than the sum: the terms of degree < e
+         * cancel in N - D*truncation, e.g. x^1001*2^(-1001)/(2-x) for 1/(2-x) and x > 1000 instead of a sum of 1002
+         * terms (#34); otherwise (e.g. exp in x) the sum as before
+         * eq returns the single term of degree e of one truncated series, neq gf minus that term
          */
         Dist filterLess(const std::string& x, const std::string& e) const;
-        // todo make more efficient implementations
         Dist filterLeq(const std::string& x, const std::string& e) const { return filterLess(x, e + "+1"); }
-        Dist filterGreater(const std::string& x, const std::string& e) const { return *this - filterLeq(x, e); }
-        Dist filterGeq(const std::string& x, const std::string& e) const { return *this - filterLess(x, e); }
-        Dist filterEq(const std::string& x, const std::string& e) const { return *this - filterLess(x, e) - filterGreater(x, e); }
+        Dist filterGeq(const std::string& x, const std::string& e) const;
+        Dist filterGreater(const std::string& x, const std::string& e) const { return filterGeq(x, e + "+1"); }
+        Dist filterEq(const std::string& x, const std::string& e) const;
         Dist filterNeq(const std::string& x, const std::string& e) const { return *this - filterEq(x, e); }
 
         /*
