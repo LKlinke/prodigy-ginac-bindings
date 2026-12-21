@@ -469,20 +469,37 @@ namespace prodigy {
          *
          * in other words, the iterator ranges over the coefficients in the series expansion wrt. the given of the gf
          * underlying the given distribution
+         *
+         * If the logarithmic derivative F'/F of the gf F in the variable is a rational function B/A in it (rational
+         * gfs, exp(polynomial) or exp(rational) times rational ones, products and integer powers of these) and F is
+         * x^m*H with H(0) != 0 (A(0) != 0 after taking x^m out), the coefficients follow from the linear recurrence
+         * of A*H' = B*H with H(0) as start, each in normal(), in time linear in the number of coefficients so far for
+         * each new one at most (#27); a gf polynomial in the variable gives its coefficients directly; otherwise from the
+         * series of the rest, as before. All give the same coefficients.
          */
         class CoefficientIterator {
         private:
             str2sym _params;
             str2sym _vars;
+            ex _gf;
             ex _rest;
             ex _var;
             int _n;
+            // the recurrence (set up at the first next()): H = F/x^m, A*H' = B*H, _h the coefficients of H so far
+            bool _triedRecurrence = false;
+            bool _recurrence = false;
+            bool _polynomial = false;  // _h holds all coefficients of the polynomial gf
+            int _m = 0;
+            std::vector<ex> _a, _b, _h;
+            ex _taken = 0;
         public:
-            CoefficientIterator(Dist dist, ex var) : _params(std::move(dist._params)), _vars(std::move(dist._vars)), _rest(std::move(dist._gf)), _var(std::move(var)), _n(1) {}
+            CoefficientIterator(Dist dist, ex var) : _params(std::move(dist._params)), _vars(std::move(dist._vars)), _gf(dist._gf), _rest(std::move(dist._gf)), _var(std::move(var)), _n(1) {}
             Dist next();
-            Dist rest() const { return withSymbols(_rest); }
+            Dist rest() const;
         private:
             Dist withSymbols(const ex& gf) const;
+            void setUpRecurrence();
+            ex nextByRecurrence();
         };
         
         

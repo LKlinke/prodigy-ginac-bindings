@@ -106,9 +106,13 @@ def test_poisson_mod_n_masses_exactly():
     assert pg.canonical(f"{mass3} - (1/3 + 2/3*exp(-3/2*l)*cos(sqrt(3)/2*l))", ["l"]) == "0"
     mass4 = pg.real_form(_poisson_mod(4)[0].mass(), ["l"])
     assert pg.canonical(f"{mass4} - (1/4 + 1/2*exp(-l)*cos(l) + 1/4*exp(-2*l))", ["l"]) == "0"
-    # sin(2/5*Pi) stays, cos(2/5*Pi) = (sqrt(5)-1)/4
+    # cos(2/5*Pi) = (sqrt(5)-1)/4 by GiNaC, sin(2/5*Pi) = sqrt(5/8 + sqrt(5)/8) by sin^2 + cos^2 = 1 (#32)
     mass5 = pg.real_form(_poisson_mod(5)[0].mass(), ["l"])
-    assert "sin(2/5*Pi)" in mass5 and "sqrt(5)" in mass5
+    assert "sin" not in mass5 and "Pi" not in mass5 and "sqrt(5)" in mass5
+    sin_stays = ("1/5 + 2/5*exp(l*(cos(2/5*Pi) - 1))*cos(l*sin(2/5*Pi))"
+                 " + 2/5*exp(l*(cos(4/5*Pi) - 1))*cos(l*sin(4/5*Pi))")
+    for l in POINTS_L:
+        _assert_same_value(sin_stays, mass5, {"l": l})
 
 
 @pytest.mark.parametrize("s, expected", [
@@ -119,8 +123,8 @@ def test_poisson_mod_n_masses_exactly():
     ("exp(22/5*I*Pi) + exp(-2/5*I*Pi)", "-1/2+1/2*sqrt(5)"),
     # -exp(3/5*I*Pi) = exp(-2/5*I*Pi): conjugate terms that differ by the factor -1 = exp(I*Pi)
     ("exp(2/5*I*Pi) - exp(3/5*I*Pi)", "-1/2+1/2*sqrt(5)"),
-    # which of b and -b is the angle depends on GiNaC's symbol order, and canonical does not use cos(-b) = cos(b)
-    ("exp(I*l + 2/5*I*Pi) - exp(-I*l + 3/5*I*Pi)", ("2*cos(l + 2/5*Pi)", "2*cos(-l - 2/5*Pi)")),
+    # of b and -b, the angle is the one with more terms written without a minus sign (#32)
+    ("exp(I*l + 2/5*I*Pi) - exp(-I*l + 3/5*I*Pi)", "2*cos(l + 2/5*Pi)"),
     ("(1+I*l)^3 + (1-I*l)^3", "2-6*l^2"),
     ("1/(1+I*l) + 1/(1-I*l)", "2/(1+l^2)"),
     ("exp(I*l)^2 + exp(-2*I*l)", "2*cos(2*l)"),
@@ -212,3 +216,35 @@ def test_constant_names_are_not_parameters():
         pg.real_form("x", ["Pi"])
     with pytest.raises(ValueError):
         pg.is_real_form("x", ["Pi"])
+
+
+# #32: the sign of an angle that is a sum: dropped in cos, moved out of sin; the angle is the one of b and -b with more
+# terms written without a minus sign
+@pytest.mark.parametrize("angle", [
+    "-(Pi/3) - sqrt(3)/2", "Pi/3 + sqrt(3)/2", "-l - 1", "-2*l - 1/3*Pi - sqrt(2)", "-l*x - x/7", "-3/7*Pi - l",
+    "-sqrt(5)*l - 1/4*l - 1/10*Pi",
+])
+def test_signs_of_sums_in_angles(angle):
+    for s, function in [(f"exp(I*({angle})) + exp(-I*({angle}))", "cos"),
+                        (f"I*(exp(-I*({angle})) - exp(I*({angle})))/2", "sin")]:
+        real = pg.real_form(s, ["l"])
+        assert pg.is_real_form(real, ["l"]), real
+        assert f"{function}(-" not in real, real
+        for l in POINTS_L:
+            for x in POINTS_X:
+                _assert_same_value(s, real, {"l": l, "x": x})
+
+
+# #32: cos and sin at q*Pi where GiNaC evaluates only one of them (k*Pi/5, k*Pi/10, k*Pi/8, k*Pi/15, k*Pi/20): both in
+# radicals
+@pytest.mark.parametrize("denominator", [3, 4, 5, 6, 8, 10, 12, 15, 20])
+def test_cos_and_sin_at_multiples_of_pi(denominator):
+    for k in range(-2 * denominator, 2 * denominator + 1):
+        angle = f"{k}/{denominator}*Pi"
+        for s in [f"exp(I*{angle}) + exp(-I*{angle})", f"I*(exp(-I*{angle}) - exp(I*{angle}))"]:
+            real = pg.real_form(s, [])
+            assert pg.is_real_form(real, []), real
+            # GiNaC evaluates cos at multiples of Pi/5, sin at odd multiples of Pi/10: so both are in radicals
+            if denominator in (3, 4, 5, 6, 10, 12):
+                assert "Pi" not in real, (s, real)
+            _assert_same_value(s, real, {})
