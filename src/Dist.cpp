@@ -957,6 +957,15 @@ namespace prodigy {
         }
     }
 
+    /*
+     * whether gf is a polynomial in vars: as stored (fast, e.g. the truncations of the filters) or after normal(),
+     * which cancels fractions that are polynomials, e.g. (1 - x^3)/(1 - x) (#39). isPolynomial and isFiniteSupport
+     * both answer from it, so they agree on every gf
+     */
+    static bool polynomialIn(const ex& gf, const lst& vars) {
+        return gf.is_polynomial(vars) || gf.normal().is_polynomial(vars);
+    }
+
     troolean Dist::isPolynomial(const std::set<std::string>& vars) const {
         lst varEx;
         for (const auto &var : vars){
@@ -967,7 +976,7 @@ namespace prodigy {
                 varEx.append(symbol(var));
             }
         }
-        if(_gf.normal().is_polynomial(varEx)) {
+        if(polynomialIn(_gf, varEx)) {
             return troolean::TRUE;
         }
         return troolean::FALSE;
@@ -978,7 +987,7 @@ namespace prodigy {
         for(const auto& var : _vars) {
             vars.append(var.second);
         }
-        if(_gf.is_polynomial(vars)) {
+        if(polynomialIn(_gf, vars)) {
             return troolean::TRUE;
         }
         return troolean::FALSE;
@@ -1771,7 +1780,6 @@ namespace prodigy {
                     : ex_to<numeric>(dMass) > 1 ? "above 1" : "below 1 (a sub distribution)");
             throw std::invalid_argument(msg.str());
         }
-        EXPECTS(d.isUnivariate() == troolean::TRUE, "the distribution wrapped into iid must be univariate");
         auto exX = parseWithKnownSymbs(x);
         auto exY = parseWithKnownSymbs(y);
         EXPECTS(is_a<symbol>(exX), "Cannot assign a value to " + x);
@@ -1779,11 +1787,34 @@ namespace prodigy {
 
         Dist result(*this);
 
-        auto substitute = d._gf;
-
-        // make temp variable to actual x variable:
-        for(auto sym : d._vars)
-                substitute = substitute.subs(sym.second == exX);
+        // the sample variable of d: its variable named x, else its only variable that is not a variable of *this
+        // (a placeholder such as T in geometric("T", "1/2")); its other variables are variables of *this, the state,
+        // and keep that meaning, e.g. c in x := iid(1/2 + c*y/2, n) (#29); setGf links them by name
+        std::optional<ex> sampleVar;
+        if (d._vars.count(x)) {
+            sampleVar = d._vars.at(x);
+        } else {
+            std::vector<std::string> placeholders;
+            for (const auto& var : d._vars) {
+                if (!isKnownAsVar(var.first)) {
+                    placeholders.push_back(var.first);
+                }
+            }
+            EXPECTS(placeholders.size() <= 1, "in " + x + " := iid(D, " + y + "), D has the variables " +
+                    placeholders.at(0) + " and " + placeholders.at(1) + ", which are neither " + x +
+                    " nor variables of the distribution; the sample variable must be " + x + " or the only such one");
+            if (placeholders.size() == 1) {
+                sampleVar = d._vars.at(placeholders.front());
+            }
+        }
+        for (const auto& var : d._vars) {
+            if (sampleVar && var.second.is_equal(*sampleVar)) {
+                continue;
+            }
+            EXPECTS(isKnownAsVar(var.first), "in " + x + " := iid(D, " + y + "), D has the variable " + var.first +
+                    ", which is neither the sample variable nor a variable of the distribution");
+        }
+        auto substitute = sampleVar ? d._gf.subs(*sampleVar == exX, subs_options::no_pattern) : d._gf;
 
         // the parameters of d are parameters of the result; setGf replaces d's parameter symbols by the result's
         for(const auto& param : d._params) {

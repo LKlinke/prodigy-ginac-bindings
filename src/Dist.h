@@ -375,12 +375,14 @@ namespace prodigy {
 
         /*
          * attempts to prove that *this is finite-support, i.e., just finitely many coefficients are non-zero
+         * TRUE iff the gf is a polynomial in all variables, as stored or after normal() (the same test as isPolynomial
+         * with all variables), e.g. also (1 - x^3)/(1 - x); FALSE otherwise
          */
         troolean isFiniteSupport() const;
 
         /**
-         * determines whether *this is a polynomial in the given variables
-         * can be used as a heuristic for finite support
+         * determines whether *this is a polynomial in the given variables, as stored or after normal()
+         * TRUE for all variables iff isFiniteSupport is TRUE
          */
         troolean isPolynomial(const std::set<std::string>& vars) const;
 
@@ -486,7 +488,13 @@ namespace prodigy {
         
         /*
          * update distribution according to assignment x := iid(D,y) where x and y are variables
-         * D is univariate with mass 1; a mass that is a number different from 1 is refused (std::invalid_argument
+         * D is the gf of one sample in its sample variable: its variable named x, else its only variable that is not
+         * a variable of *this (a placeholder, e.g. T in geometric("T", "1/2")); D may also contain variables of *this
+         * (the state), which keep their meaning: the result is the gf with y replaced by y*D (y a variable) or
+         * multiplied by D^y (y a number), x marginalized first if it is known and not y, as SymPy composes it
+         * (Prodigy's invariants, e.g. x := iid(1/2 + c*y/2, n) with c a state variable; #29). Any other variable in D
+         * (two placeholders, or one besides x) is refused with std::invalid_argument
+         * D has mass 1; a mass that is a number different from 1 is refused (std::invalid_argument
          * saying whether it is above or below 1), a mass with parameters is not checked: the result holds for the
          * parameter values for which the mass is 1
          * the function iid(D,y) returns the sum of y independent D-distributed samples
@@ -503,8 +511,8 @@ namespace prodigy {
          * e must be a non-negative integer
          *
          * less and leq return the truncated series: the expanded polynomial of the terms with x < e, because that is
-         * the form in which a finite support is visible without further work (isFiniteSupport checks the gf as it is
-         * stored, getTerms and isPolynomial need normal() otherwise, which for a closed form of a truncation means a
+         * the form in which a finite support is visible without further work (isFiniteSupport and isPolynomial try
+         * the gf as it is stored first and need normal() otherwise, which for a closed form of a truncation means a
          * gcd of a polynomial of degree e); its size grows with e
          * greater and geq return the remainder gf - (truncated series), which for a gf N/D with D depending on x is
          * written as one fraction (N - D*truncation)/D when that is smaller than the sum: the terms of degree < e
