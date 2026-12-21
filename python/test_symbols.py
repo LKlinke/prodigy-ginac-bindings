@@ -72,6 +72,11 @@ CASES = {
         PARAMETRIC * pg.Dist("p*y + (1-p)", ["p"]), PARAMETRIC - pg.Dist("1/2*x+1/2", ["p"]),
     ],
     "coefficient_iterator": coefficients,
+    "normal": lambda: [pg.Dist("(p*x - p)/(x^2 - 1)", ["p"]).normal(), pg.normal(INFINITE)]
+        + list(pg.Dist("(p*x - p)/(x^2 - 1)", ["p"]).numer_denom()),
+    "integral_from_zero": lambda: [INFINITE.integral_from_zero("x"), PARAMETRIC.integral_from_zero("z")],
+    "diff": lambda: [PARAMETRIC.diff("x"), pg.Dist("p*x^2", ["p"]).diff("p")],
+    "subs": lambda: [INFINITE.subs("x", "x*y"), pg.Dist("p*x", ["p"]).subs("x", "p*z")],
 }
 
 

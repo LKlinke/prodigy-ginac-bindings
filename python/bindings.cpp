@@ -166,6 +166,11 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                  "the distribution whose gf is the integral of the gf in 'var' from 0 to 'var', checked by "
                  "differentiation, its value at 0 and analyticity at the origin; raises IntegrationError (a "
                  "NotImplementedError) for integrands outside the classes (see integral_from_zero)")
+            .def("normal", [](const Dist& dist) { return dist.normalForm(); },
+                 "the distribution with its gf in GiNaC's rational normal form (normal()): one fraction, numerator and "
+                 "denominator without common factor; unlike canonical, factors such as (1-p)^2 are kept")
+            .def("numer_denom", [](const Dist& dist) { return dist.numerDenom(); },
+                 "numerator and denominator of the gf's normal form, as two distributions")
             .def("diff", [](const Dist& dist, const string& var) { return dist.diff(var); }, py::arg("var"),
                  "the distribution whose gf is the derivative of the gf in the variable or parameter 'var'")
             .def("subs", [](const Dist& dist, const string& var, const string& by) { return dist.subs(var, by); },
@@ -261,6 +266,20 @@ PYBIND11_MODULE(prodigy_ginac, m) {
          py::arg("params") = std::vector<string>(),
          "the expression 's' rewritten without complex numbers if its imaginary part is zero symbolically, otherwise "
          "'s' unchanged (as GiNaC prints it); is_real_form tells which")
+    .def("normal", [](const Dist& dist) { return dist.normalForm(); }, py::arg("dist"),
+         "'dist' with its gf in GiNaC's rational normal form (see Dist.normal)")
+    .def("normal", [](const string& s, const std::vector<string>& params) {
+            return toString(parseExpression(s, params).normal()); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "the expression 's' in GiNaC's rational normal form (normal()): one fraction, numerator and denominator "
+         "without common factor, factors such as (1-p)^2 kept; parsed as Dist(s, params) parses its gf")
+    .def("numer_denom", [](const Dist& dist) { return dist.numerDenom(); }, py::arg("dist"),
+         "numerator and denominator of the normal form of the gf of 'dist', as two distributions")
+    .def("numer_denom", [](const string& s, const std::vector<string>& params) {
+            ex nd = parseExpression(s, params).numer_denom();
+            return std::make_pair(toString(nd.op(0)), toString(nd.op(1))); }, py::arg("expression"),
+         py::arg("params") = std::vector<string>(),
+         "numerator and denominator of the normal form of the expression 's', as two strings")
     .def("integral_from_zero", [](const Dist& dist, const string& var) { return dist.integralFromZero(var); },
          py::arg("dist"), py::arg("var"),
          "'dist' with its gf integrated in 'var' from 0 to 'var' (see Dist.integral_from_zero)")

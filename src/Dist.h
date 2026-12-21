@@ -72,7 +72,7 @@ namespace prodigy {
         /*
          * rewrites every decimal literal in 's' into an exact rational, e.g. "0.1" -> "(1/10)", "2.5e-3" -> "(1/400)",
          * "1e20" -> "(100000000000000000000)"; integer literals, identifiers (e.g. "x1", "e", "exp") and comments
-         * are left unchanged
+         * are left unchanged; Python's power operator "**" becomes GiNaC's "^" (both bind tighter than a unary minus)
          * GiNaC's parser reads decimal literals as floating-point numbers with about 17 digits, so equal-looking
          * but different numbers would compare equal; every string that is handed to GiNaC's parser goes through
          * this function first
@@ -318,6 +318,17 @@ namespace prodigy {
         Dist integralFromZero(const std::string& var) const;
 
         /*
+         * the distribution with its gf in GiNaC's rational normal form (normal(): one fraction, numerator and
+         * denominator without common factor, factors such as (1-p)^2 kept); same symbol table, no assumptions
+         */
+        Dist normalForm() const;
+
+        /*
+         * numerator and denominator of normalForm() as two distributions with the symbol table of *this
+         */
+        std::pair<Dist, Dist> numerDenom() const;
+
+        /*
          * the distribution whose gf is the derivative of the gf in 'var'; same symbol table, no assumptions
          * 'var' is the variable or parameter of that name; for a name that does not occur the gf is 0
          */
@@ -475,7 +486,9 @@ namespace prodigy {
         
         /*
          * update distribution according to assignment x := iid(D,y) where x and y are variables
-         * D is a univariate proper distribution (no sub distribution)
+         * D is univariate with mass 1; a mass that is a number different from 1 is refused (std::invalid_argument
+         * saying whether it is above or below 1), a mass with parameters is not checked: the result holds for the
+         * parameter values for which the mass is 1
          * the function iid(D,y) returns the sum of y independent D-distributed samples
          */
         Dist updateIid(const std::string& x, const Dist& d, const std::string& y) const;

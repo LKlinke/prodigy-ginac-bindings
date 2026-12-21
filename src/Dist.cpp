@@ -15,28 +15,72 @@ using namespace GiNaC;
 namespace prodigy {
 
     /*
-     * substitutes the given relation(s), e.g. x == 1, into e
+     * the constant term of the series of e at var = value, if that series has no negative powers and its constant
+     * term no longer contains var; then it is the limit of e at var = value (a removable singularity), e.g. 1 for
+     * 1 + (1-x)/x*log(1-x) at x = 1, since GiNaC keeps log(1-x) as a coefficient and (x-1)^m*log(1-x) -> 0 for m >= 1
+     * nothing for a pole, a divergent log, a Puiseux series (e.g. sqrt(1-x)) or any failure of GiNaC's series
+     */
+    static std::optional<ex> removableValue(const ex &e, const ex &var, const ex &value) {
+        try {
+            ex s = e.series(var == value, 1);
+            if (!is_a<pseries>(s) || s.ldegree(var) < 0) {
+                return std::nullopt;
+            }
+            ex c = s.coeff(var, 0);
+            if (c.has(var)) {
+                return std::nullopt;
+            }
+            return c;
+        } catch (const std::exception &) {
+            return std::nullopt;
+        }
+    }
+
+    /*
+     * substitutes value for var in e
      * a gf may have a removable singularity there, e.g. x*(x^3-1)/(3*(x-1)) at x = 1, which makes GiNaC divide by zero;
-     * in that case the gf is cancelled first (normal()) and substituted again, a genuine pole still throws
+     * in that case the gf is cancelled first (normal()) and substituted again; if that still divides by zero (e.g. a
+     * logarithm: (log(2-n*x)-log(2-n))/(n*(1-x)), or (1-x)*log(1-x)), the limit is the constant term of the series
+     * (removableValue); a genuine pole or a divergent logarithm still throws
+     */
+    static ex subsCancelled(const ex &e, const ex &var, const ex &value) {
+        try {
+            return e.subs(var == value);
+        } catch (const std::domain_error &) {
+        }
+        try {
+            return e.normal().subs(var == value);
+        } catch (const std::domain_error &) {
+            if (auto limit = removableValue(e, var, value)) {
+                return *limit;
+            }
+            throw;
+        }
+    }
+
+    /*
+     * substitutes the values for the symbols in e, all at once, else cancelled (normal()); if that still divides by
+     * zero, one symbol after the other with subsCancelled(e, var, value), i.e. as the iterated limit, which for a gf
+     * with non-negative coefficients is its value there (Abel's theorem)
      */
     static ex subsCancelled(const ex &e, const lst &symbols, const lst &values) {
         try {
             return e.subs(symbols, values);
         } catch (const std::domain_error &) {
-            return e.normal().subs(symbols, values);
         }
-    }
-
-    static ex subsCancelled(const ex &e, const ex &relations) {
         try {
-            return e.subs(relations);
+            return e.normal().subs(symbols, values);
         } catch (const std::domain_error &) {
-            return e.normal().subs(relations);
+            ex res = e;
+            for (size_t i = 0; i < symbols.nops(); ++i) {
+                res = subsCancelled(res, symbols.op(i), values.op(i));
+            }
+            return res;
         }
     }
 
     static ex atOne(const ex &e, const ex &var) {
-        return subsCancelled(e, var == 1);
+        return subsCancelled(e, var, 1);
     }
 
     /*
@@ -183,6 +227,9 @@ namespace prodigy {
                     str << '(' << value << ')';
                     res += str.str();
                 }
+            } else if (c == '*' && j < n && s[j] == '*') {
+                res += '^';
+                j++;
             } else {
                 res += c;
             }
@@ -801,6 +848,15 @@ namespace prodigy {
         return withGf(prodigy::integralFromZero(_gf, ex_to<symbol>(k), variables));
     }
 
+    Dist Dist::normalForm() const {
+        return withGf(_gf.normal());
+    }
+
+    std::pair<Dist, Dist> Dist::numerDenom() const {
+        ex nd = _gf.numer_denom();
+        return {withGf(nd.op(0)), withGf(nd.op(1))};
+    }
+
     Dist Dist::diff(const std::string &var) const {
         return withGf(_gf.diff(ex_to<symbol>(symbolNamed(var))));
     }
@@ -821,7 +877,7 @@ namespace prodigy {
                 result._vars.erase(v.first);
             }
         }
-        res = res.subs(names, values);
+        res = subsCancelled(res, names, values);
         result.setGf(res);
         return result;
     }
@@ -841,7 +897,7 @@ namespace prodigy {
                 values.append(1);
             }
         }
-        res = res.subs(names, values);
+        res = subsCancelled(res, names, values);
         result.setGf(res);
         return result;
     }
@@ -1461,6 +1517,14 @@ namespace prodigy {
         ex div2 = result.parseWithKnownSymbs(denominator);
 
         ex res;
+        // the values of numerator and denominator in a state with positive probability that are not divisible
+        const auto notDivisible = [&](const ex& n, const ex& d) {
+            std::ostringstream msg;
+            msg << updatedVar << " := " << numeratorIn << " / " << denominatorIn << ": " << n
+                << " is not divisible by " << d << " (" << numeratorIn << " = " << n << ", " << denominatorIn
+                << " = " << d << " with positive probability); integer division needs divisibility";
+            return msg.str();
+        };
 
         if(result.isKnownAsVar(numerator) && is_a<numeric>(div2)) {
             if(result.assumptionsHold({std::make_shared<Divisible>(numerator, ex_to<numeric>(div2).to_int())})){
@@ -1506,13 +1570,13 @@ namespace prodigy {
                         int val_r = state_r.vals.at(denominator);
                         ex x = result.filterEq(numerator, std::to_string(val_l))
                             .filterEq(denominator, std::to_string(val_r))._gf;
-                        EXPECTS(mod(val_l, val_r) == 0 || x == 0, "numerator is not always divisible by denominator");
+                        EXPECTS(mod(val_l, val_r) == 0 || x == 0, notDivisible(val_l, val_r));
                         res += atOne(x, lhs) * GiNaC::pow(lhs, val_l / val_r);
                     }
                 } else {
                     int val_l = state_l.vals.at(numerator);
                     ex x = result.filterEq(numerator, std::to_string(val_l))._gf;
-                    EXPECTS(mod(val_l, ex_to<numeric>(div2)) == 0 || x == 0, "numerator is not always divisible by denominator");
+                    EXPECTS(mod(val_l, ex_to<numeric>(div2)) == 0 || x == 0, notDivisible(val_l, div2));
                     res += atOne(x, lhs) * GiNaC::pow(lhs, val_l / div2);
                 }
             }
@@ -1521,11 +1585,11 @@ namespace prodigy {
                 for(auto state_r : marginal_r.getTerms({denominator})) {
                     int val_r = state_r.vals.at(denominator);
                     ex x = result.filterEq(denominator, std::to_string(val_r))._gf;
-                    EXPECTS(mod(ex_to<numeric>(div1), val_r) == 0 || x == 0, "numerator is not always divisible by denominator");
+                    EXPECTS(mod(ex_to<numeric>(div1), val_r) == 0 || x == 0, notDivisible(div1, val_r));
                     res += atOne(x, lhs) * GiNaC::pow(lhs, div1 / val_r);
                 } 
             } else {
-                EXPECTS(mod(ex_to<numeric>(div1), ex_to<numeric>(div2)) == 0, "numerator is not always divisible by denominator");
+                EXPECTS(mod(ex_to<numeric>(div1), ex_to<numeric>(div2)) == 0, notDivisible(div1, div2));
                 res = atOne(result._gf, lhs) * GiNaC::pow(lhs, div1 / div2);
             }
         }
@@ -1697,7 +1761,16 @@ namespace prodigy {
     Dist Dist::updateIid(const std::string &x, const Dist &d, const std::string &y) const {
         // models assignments like x := iid(d, y).
         EXPECTS(!isKnownAsParam(x) && !isKnownAsParam(y), "given symbol is considered a parameter, not a variable");
-        EXPECTS(d.mass() == 1, "the distribution wrapped into iid must not be a sub distribution");
+        // only a mass that is a number different from 1 is refused: a mass with parameters (e.g. p + q) is no proof
+        // that it differs from 1, and the composition holds for the parameter values with mass 1 (#29)
+        const ex dMass = d.mass().normal();
+        if (is_a<numeric>(dMass) && !dMass.is_equal(1)) {
+            std::ostringstream msg;
+            msg << "the distribution wrapped into iid must have mass 1, but its mass is " << dMass << ", which is "
+                << (!ex_to<numeric>(dMass).is_real() ? "not 1"
+                    : ex_to<numeric>(dMass) > 1 ? "above 1" : "below 1 (a sub distribution)");
+            throw std::invalid_argument(msg.str());
+        }
         EXPECTS(d.isUnivariate() == troolean::TRUE, "the distribution wrapped into iid must be univariate");
         auto exX = parseWithKnownSymbs(x);
         auto exY = parseWithKnownSymbs(y);
