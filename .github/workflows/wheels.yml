@@ -9,6 +9,11 @@ on:
   workflow_dispatch:
   # release.yml builds the distributions it publishes with this workflow
   workflow_call:
+    inputs:
+      fresh-deps:
+        description: build GMP, CLN and GiNaC from source instead of taking them from the cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
   wheels:
     name: wheels ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # most of the time goes into building GMP, CLN and GiNaC once per runner
+    # without the cache, most of the time goes into building GMP, CLN and GiNaC once per runner
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -36,7 +41,42 @@ jobs:
           fetch-depth: 0
       # build-frontend build[uv] needs uv on the host on macOS; the manylinux images bring their own
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      # GMP, CLN and GiNaC (scripts/build-deps.sh, before-all in pyproject.toml) take 3 to 9 minutes per runner and
+      # change only with what goes into their build: the script (versions and checksums of the sources), the
+      # cibuildwheel settings it runs with (image, deployment target, before-all), the cibuildwheel version (it pins
+      # the manylinux images) and, on macOS, the compiler of the runner. The cache key is the hash of these; on a hit,
+      # build-deps.sh finds its stamp and builds nothing. Linux builds in the manylinux container, so the cached
+      # directory is mounted there as /opt/prodigy-deps. A release (fresh-deps) builds them anew.
+      - name: Key of the cache of GMP, CLN and GiNaC
+        id: deps
+        shell: bash
+        env:
+          OS: ${{ matrix.os }}
+        run: |
+          {
+            sha256sum scripts/build-deps.sh 2>/dev/null || shasum -a 256 scripts/build-deps.sh
+            grep -E 'image|before-all|environment|archs' pyproject.toml
+            grep -E '^ *- uses: pypa/cibuildwheel@' .github/workflows/wheels.yml
+            if [ "$RUNNER_OS" = macOS ]; then cc --version | head -n 1; fi
+          } > "$RUNNER_TEMP/deps-key-inputs"
+          cat "$RUNNER_TEMP/deps-key-inputs"
+          hash="$( (sha256sum 2>/dev/null || shasum -a 256) < "$RUNNER_TEMP/deps-key-inputs" | cut -c1-16)"
+          echo "key=deps-v1-$OS-$hash" >> "$GITHUB_OUTPUT"
+          if [ "$RUNNER_OS" = macOS ]; then
+            echo "path=$HOME/prodigy-deps" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=$RUNNER_TEMP/prodigy-deps" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore GMP, CLN and GiNaC
+        if: ${{ !inputs.fresh-deps }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.deps.outputs.path }}
+          key: ${{ steps.deps.outputs.key }}
       - uses: pypa/cibuildwheel@b3395e271a35f73dad77f21802abe9b986dfe299 # v4.3.1
+        env:
+          # Linux only: the cached directory as the prefix of build-deps.sh inside the container
+          CIBW_CONTAINER_ENGINE: "docker; create_args: --volume=${{ steps.deps.outputs.path }}:/opt/prodigy-deps"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.os }}

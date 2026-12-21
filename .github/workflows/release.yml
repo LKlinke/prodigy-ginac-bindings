@@ -12,6 +12,9 @@ permissions: { }
 jobs:
   dist:
     uses: ./.github/workflows/wheels.yml
+    # the published wheels contain GMP, CLN and GiNaC built in this run from the pinned sources, not from the cache
+    with:
+      fresh-deps: true
     permissions:
       contents: read
 

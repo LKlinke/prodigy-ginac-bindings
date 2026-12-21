@@ -3,6 +3,9 @@
 # installs them into PREFIX, together with their license files in PREFIX/share/licenses.
 # cibuildwheel runs this in before-all (see pyproject.toml); the extension module links them statically,
 # so the wheels need no system GiNaC.
+# After a successful build it writes PREFIX/share/prodigy-deps.stamp (this script's SHA-256, the machine, the
+# compiler and MACOSX_DEPLOYMENT_TARGET); if PREFIX already holds the same stamp, e.g. restored from the CI cache
+# (.github/workflows/wheels.yml), it builds nothing.
 #
 # usage: scripts/build-deps.sh PREFIX
 set -euo pipefail
@@ -17,6 +20,24 @@ GINAC_SHA256=6cac1973a5325de0b9bcb8e392988ae95fbc37aa66c0f1f1d3b8e64c08cec1b9
 prefix="${1:?usage: $0 PREFIX}"
 mkdir -p "${prefix}"
 prefix="$(cd "${prefix}" && pwd)"
+
+sha256() { (sha256sum 2>/dev/null || shasum -a 256) | cut -d' ' -f1; }
+stamp="${prefix}/share/prodigy-deps.stamp"
+expected_stamp="$(printf '%s\n' \
+    "script $(sha256 < "${BASH_SOURCE[0]}")" \
+    "machine $(uname -sm)" \
+    "compiler $("${CC:-cc}" --version 2>/dev/null | head -n 1)" \
+    "macosx-deployment-target ${MACOSX_DEPLOYMENT_TARGET:-}")"
+if [ -f "${stamp}" ] && [ "$(cat "${stamp}")" = "${expected_stamp}" ]; then
+    echo "build-deps.sh: ${prefix} is up to date (${stamp}), nothing to build"
+    exit 0
+fi
+if [ -f "${stamp}" ]; then
+    echo "build-deps.sh: ${prefix} was built differently, building again; its stamp:" >&2
+    cat "${stamp}" >&2
+    # an interrupted build must not leave the old stamp on a half overwritten prefix
+    rm -f "${stamp}"
+fi
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -28,7 +49,7 @@ fetch() {  # fetch URL SHA256: downloads, checks and unpacks into the work direc
     local file="${work}/${1##*/}"
     curl --fail --silent --show-error --location --retry 5 --output "${file}" "$1"
     local actual
-    actual="$( (sha256sum 2>/dev/null || shasum -a 256) < "${file}" | cut -d' ' -f1)"
+    actual="$(sha256 < "${file}")"
     if [ "${actual}" != "$2" ]; then
         echo "checksum mismatch for $1: ${actual}, expected $2" >&2
         exit 1
@@ -63,3 +84,6 @@ fetch "https://www.ginac.de/ginac-${GINAC_VERSION}.tar.bz2" "${GINAC_SHA256}"
 (cd "${work}/ginac-${GINAC_VERSION}" && ./configure "${static_pic[@]}" --disable-excompiler \
     && make -C ginac -j"${jobs}" && make -C ginac install && make install-pkgconfigDATA)
 licenses ginac "${work}/ginac-${GINAC_VERSION}" COPYING
+
+# last, so that only a complete build is taken as up to date
+printf '%s\n' "${expected_stamp}" > "${stamp}"
