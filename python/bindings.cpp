@@ -6,6 +6,7 @@
 
 #include "DistributionFactory.h"
 #include "Integration.h"
+#include "Solve.h"
 
 #define STRINGIFY(x) #x
 #define MACRO_STRINGIFY(x) STRINGIFY(x)
@@ -127,6 +128,46 @@ ex integralOfExpression(const string& s, const string& var, const std::vector<st
     return integralFromZero(e, GiNaC::ex_to<GiNaC::symbol>(k), variables);
 }
 
+// a solution of linearSolve or Dist::solveParameters as names -> values (GiNaC's text), None if there is none
+std::optional<std::map<string, string>> solutionTexts(const std::optional<std::map<string, ex>>& solution) {
+    if (!solution) {
+        return std::nullopt;
+    }
+    std::map<string, string> texts;
+    for (const auto& entry : *solution) {
+        texts[entry.first] = toString(entry.second);
+    }
+    return texts;
+}
+
+// the solution of 'equations' = 0 in 'unknowns' by linearSolve; every name is parsed as a parameter (a plain symbol)
+std::optional<std::map<string, ex>> solveEquations(const std::vector<string>& equations,
+                                                   const std::vector<string>& unknowns) {
+    std::map<string, ex> table;
+    // no GiNaC::lst here: its type info would be hidden in this module, and GiNaC recognises lists by dynamic_cast
+    std::vector<ex> unknownSymbols;
+    for (const auto& u : unknowns) {
+        ex symbol = Dist::parse(u, table, false);
+        if (!GiNaC::is_a<GiNaC::symbol>(symbol)) {
+            throw std::invalid_argument("unknown " + u + " is not a symbol");
+        }
+        unknownSymbols.push_back(symbol);
+    }
+    std::vector<ex> parsed;
+    for (const auto& e : equations) {
+        parsed.push_back(Dist::parse(e, table, false));
+    }
+    std::optional<GiNaC::exmap> solution = linearSolve(parsed, unknownSymbols);
+    if (!solution) {
+        return std::nullopt;
+    }
+    std::map<string, ex> values;
+    for (const auto& entry : *solution) {
+        values[GiNaC::ex_to<GiNaC::symbol>(entry.first).get_name()] = entry.second;
+    }
+    return values;
+}
+
 PYBIND11_MODULE(prodigy_ginac, m) {
     m.doc() = "python bindings of prodigy_ginac - a library for manipulating distributions through generating functions";
 
@@ -177,6 +218,10 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                  py::arg("var"), py::arg("by"),
                  "the distribution whose gf is the gf with the variable or parameter 'var' replaced by the expression "
                  "'by' (e.g. subs(\"n\", \"n*x\")); names in 'by' that are not known are new variables")
+            .def("solve_parameters", [](const Dist& dist, const std::vector<string>& unknowns) {
+                    return solutionTexts(dist.solveParameters(unknowns)); }, py::arg("unknowns"),
+                 "values of the parameters 'unknowns' that make the gf zero as a function of the variables (see "
+                 "solve_parameters): a dict name -> value, None if there is none")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
@@ -293,6 +338,24 @@ PYBIND11_MODULE(prodigy_ginac, m) {
          "0 is 0 exactly, and it is analytic at the origin of the variables (all names not in 'params'), so it holds "
          "for every value of the parameters. Raises IntegrationError (a NotImplementedError) naming the integrand "
          "otherwise; never an approximate result")
+    .def("lsolve", [](const std::vector<string>& equations, const std::vector<string>& unknowns) {
+            return solutionTexts(solveEquations(equations, unknowns)); }, py::arg("equations"), py::arg("unknowns"),
+         "the solution of the linear system 'equations' (expressions meaning = 0) in 'unknowns' by GiNaC's lsolve, "
+         "every name parsed as a parameter: a dict unknown -> exact value if there is a solution, None if there is "
+         "none. Underdetermined: the free unknowns are left out and may occur in the values of the others. Other "
+         "names are generic symbolic coefficients (a solution must hold for all their values). Every solution is "
+         "checked by substitution. Raises NotImplementedError naming the equation if one is not linear in the "
+         "unknowns (checked before lsolve; nonlinear systems: prodigy-ginac-bindings#44), ValueError if an unknown "
+         "is not a symbol")
+    .def("solve_parameters", [](const Dist& dist, const std::vector<string>& unknowns) {
+            return solutionTexts(dist.solveParameters(unknowns)); }, py::arg("dist"), py::arg("unknowns"),
+         "values of the parameters 'unknowns' of 'dist' that make its gf zero as a function of the variables: the "
+         "coefficient equations of the numerator of its normal form in the variables, solved by lsolve. A dict "
+         "name -> value (in the parameters only), None if there is none; underdetermined: the free unknowns are left "
+         "out. A solution that makes the denominator of the normal form identically zero is none (None). Proposals, "
+         "not proofs: a value may make the denominator zero for some values. Raises NotImplementedError if the gf is "
+         "not rational in the variables or the equations are not linear in the unknowns, ValueError if a name is a "
+         "variable")
     .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); }, py::arg("dist"),
          "whether the gf of 'dist' contains no complex numbers")
     .def("is_real_form", [](const string& s, const std::vector<string>& params) {

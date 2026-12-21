@@ -141,6 +141,39 @@ integrand and the reason: never an approximate or unchecked result. Not computed
 Since 0.1.0 (the first version with this guarantee; 0.0.11 refused closed forms with such removable singularities):
 the integration is an extension of GiNaC, which has no symbolic integration, so the version moved from 0.0.x to 0.1.
 
+### Linear systems
+
+`lsolve` solves a linear system by GiNaC's `lsolve` (since 0.1.2); `solve_parameters` finds the values of parameters
+that make a gf zero, e.g. the parameters of a candidate `I` with `I = Psi(I)`:
+
+```
+prodigy_ginac.lsolve(["a + b - 1", "a - b"], ["a", "b"])   # {'a': '1/2', 'b': '1/2'}
+prodigy_ginac.lsolve(["a + b - 1", "a + b - 2"], ["a", "b"])  # None: no solution
+prodigy_ginac.lsolve(["a + b - 1"], ["a", "b"])             # {'a': '1-b'} (or {'b': '1-a'}): b is free
+prodigy_ginac.lsolve(["a*b - 1"], ["a", "b"])               # NotImplementedError: not linear in the unknowns
+d = prodigy_ginac.Dist("a*x + b", ["a", "b"]) - prodigy_ginac.Dist("x/2 + 1/3")
+d.solve_parameters(["a", "b"])                              # {'a': '1/2', 'b': '1/3'}; also solve_parameters(d, [...])
+```
+
+`lsolve(equations, unknowns)` takes expressions meaning `= 0`, every name parsed as a parameter. The result is a dict
+from unknowns to exact values if there is a solution and `None` if there is none. If the system is underdetermined,
+the free unknowns are not in the dict and may occur in the values of the others (they keep their names). Names that
+are not unknowns are symbolic coefficients and treated as generic: a solution must hold for all their values (`a = 1`
+and `a = p` have none), and a value may divide by an expression in them (`p*a = 1` gives `a = 1/p`). Without unknowns
+the result is `{}` if every equation is zero, otherwise `None`. Every solution is checked by substitution before it
+is returned. An equation that is not linear in the unknowns (a product or power of unknowns, an unknown in a
+denominator or a function) raises `NotImplementedError` naming it, checked before GiNaC's `lsolve` is called;
+nonlinear systems are open ([#44](https://github.com/LKlinke/prodigy-ginac-bindings/issues/44)).
+
+`dist.solve_parameters(unknowns)` (or `solve_parameters(dist, unknowns)`) solves the coefficient equations of the gf
+in its variables, i.e. those of the numerator of its normal form, which must be a polynomial in the variables
+(otherwise `NotImplementedError`); the unknowns are names of parameters (a variable raises `ValueError`), the result
+is as for `lsolve`. A solution that makes the denominator of the normal form of the gf identically zero (for all
+values of the free unknowns and the other parameters) is none: `None`, e.g. for `((a-b)*x + a-1)/((b-1)*x + a-b)`,
+whose coefficient equations give `a = b = 1`. A partial solution is kept if the denominator is zero only for some
+values of the free unknowns. The values are proposals, not proofs: a caller checks them, e.g. by substituting them
+with `subs`.
+
 Before it was published on PyPI, the module was installed from Git as `pygin` (version 1.0); the package `pygin` on PyPI
 is an unrelated project.
 

@@ -342,6 +342,22 @@ namespace prodigy {
         Dist subs(const std::string& var, const std::string& by) const;
 
         /*
+         * values of the parameters 'unknowns' that make the gf zero as a function of the variables: the solution of
+         * the coefficient equations of the gf in the variables (see coefficientEquations in Solve.h; the gf must be
+         * rational in the variables) by GiNaC's lsolve (see linearSolve in Solve.h): unique -> every unknown's value,
+         * underdetermined -> the values of the determined unknowns (the free ones are left out and may occur in the
+         * values), no solution -> std::nullopt. Values are in the parameters only; other parameters are generic.
+         * 'unknowns' are names of parameters; a name that does not occur is free. A solution that makes the
+         * denominator of the normalised gf identically zero (for all values of the free unknowns and the other
+         * parameters) is none (std::nullopt). Proposals, not proofs: a value may still make the denominator zero for
+         * some values of the free unknowns or other parameters.
+         * throws std::invalid_argument if a name is a variable or not a symbol, not_implemented_error
+         * (NotImplementedError in python) if the gf is not rational in the variables or the equations are not linear
+         * in the unknowns
+         */
+        std::optional<std::map<std::string, ex>> solveParameters(const std::vector<std::string>& unknowns) const;
+
+        /*
          * returns marginal distribution in given variable(s)
          */
         Dist marginal(const std::string& x) const;

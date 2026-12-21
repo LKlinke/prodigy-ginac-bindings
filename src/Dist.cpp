@@ -6,6 +6,7 @@
 #include <numeric>
 #include "Dist.h"
 #include "Integration.h"
+#include "Solve.h"
 #include "macros.h"
 #include <cassert>
 #include <cctype>
@@ -914,6 +915,31 @@ namespace prodigy {
 
     Dist Dist::subs(const std::string &var, const std::string &by) const {
         return withGf(_gf.subs(symbolNamed(var) == parseWithKnownSymbs(by), subs_options::no_pattern));
+    }
+
+    std::optional<std::map<std::string, ex>> Dist::solveParameters(const std::vector<std::string> &unknowns) const {
+        std::vector<ex> unknownSymbols;
+        for (const auto &name : unknowns) {
+            if (isKnownAsVar(name)) {
+                throw std::invalid_argument(name + " is a variable, not a parameter");
+            }
+            unknownSymbols.push_back(symbolNamed(name));
+        }
+        exset variables;
+        for (const auto &entry : _vars) {
+            variables.insert(entry.second);
+        }
+        // a solution that makes the denominator of the normalised gf identically zero is none
+        std::optional<exmap> solution = linearSolve(coefficientEquations(_gf, variables), unknownSymbols,
+                                                    {_gf.normal().denom()});
+        if (!solution) {
+            return std::nullopt;
+        }
+        std::map<std::string, ex> values;
+        for (const auto &entry : *solution) {
+            values[ex_to<symbol>(entry.first).get_name()] = entry.second;
+        }
+        return values;
     }
 
     Dist Dist::marginal(const std::string &x) const {
