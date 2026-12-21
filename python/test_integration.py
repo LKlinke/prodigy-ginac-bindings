@@ -21,7 +21,13 @@ getcontext().prec = DIGITS + 10
 
 DATA = json.loads((Path(__file__).parent / "data" / "integration_sympy.json").read_text())
 CERTIFIED = [d for d in DATA if d["sympy_result"] is not None]
-DECLINED = [d for d in DATA if d["sympy_result"] is None]
+# declined by Prodigy's SymPy code because the closed form is undefined at p = 1, integrated here because the integrand
+# is analytic at the origin (the singularity is removable): the integral by hand
+INTEGRATED_HERE = {
+    "-p/(-n*p + n - 1)": "-p/(1-p)*log(1-(1-p)*n)",
+    "p/(-n*(1 - p) + 1)": "-p/(1-p)*log(1-(1-p)*n)",
+}
+DECLINED = [d for d in DATA if d["sympy_result"] is None and d["integrand"] not in INTEGRATED_HERE]
 
 # small rational values: every log argument and denominator of the measured integrals is positive near the origin
 VALUES = ["1/7", "1/5", "1/11", "1/13", "1/17", "1/19", "1/23", "1/29", "1/31"]
@@ -40,6 +46,7 @@ def _difference_at(expression, names, shift):
 def test_data_covers_the_measured_classes():
     assert len(DATA) == 50
     assert len(CERTIFIED) == 43
+    assert len(DECLINED) == 5
     assert {d["sympy_route"] for d in CERTIFIED} == {"exp-poly-formula", "sympy-integrate", "partial-fractions", "hand"}
 
 
@@ -50,6 +57,15 @@ def test_measured_integrals_equal_sympys(case):
     names = _names(case["integrand"], case["sympy_result"])
     for shift in range(3):
         assert _difference_at(difference, names, shift) < TOLERANCE, (result, case["sympy_result"])
+
+
+@pytest.mark.parametrize("case", [d for d in DATA if d["integrand"] in INTEGRATED_HERE], ids=lambda d: d["integrand"])
+def test_measured_integrals_with_removable_singularities(case):
+    result = pg.integral_from_zero(case["integrand"], case["var"], case["params"])
+    expected = INTEGRATED_HERE[case["integrand"]]
+    names = _names(case["integrand"])
+    for shift in range(3):
+        assert _difference_at(f"({result}) - ({expected})", names, shift) < TOLERANCE, result
 
 
 @pytest.mark.parametrize("case", DECLINED, ids=lambda d: d["integrand"][:60])
@@ -91,7 +107,7 @@ def test_integration_error_is_a_not_implemented_error_naming_the_integrand():
     with pytest.raises(NotImplementedError, match=r"integral from 0 in k of .*exp\(k\).*not polynomial in k"):
         pg.integral_from_zero("exp(k)/(2-k)", "k")
     with pytest.raises(pg.IntegrationError, match="not analytic at the origin"):
-        pg.integral_from_zero("p/(1-(1-p)*n)", "n", ["p"])
+        pg.integral_from_zero("1/(x-n)", "n")
     with pytest.raises(pg.IntegrationError, match="power of a logarithm"):
         pg.integral_from_zero("log(1-k)^2", "k")
 
@@ -101,7 +117,7 @@ def test_dist():
     assert d.integral_from_zero("n") == pg.Dist("log(2)-log(2-n)")
     assert pg.integral_from_zero(d, "n") == pg.Dist("log(2)-log(2-n)")
     with pytest.raises(pg.IntegrationError):
-        pg.Dist("p/(1-(1-p)*n)", "p").integral_from_zero("n")
+        pg.Dist("1/(x-n)").integral_from_zero("n")
     # in a parameter: the origin is that of the variables only
     assert pg.Dist("n/(1-p*n)", "p").integral_from_zero("p") == pg.Dist("-log(1-p*n)", "p")
     # the tree for Prodigy
@@ -115,3 +131,40 @@ def test_bad_names():
         pg.integral_from_zero("k", "2*k")
     with pytest.raises(ValueError):
         pg.integral_from_zero("k", "k", ["Pi"])
+
+
+# The check is on the integrand: analytic at the origin of the variables, so the integral from 0 is analytic there too
+# (the power series integrated term by term), also where the closed form is 0/0 (a removable singularity).
+@pytest.mark.parametrize("integrand, expected", [
+    # Prodigy PR 9, gamblers_ruin
+    ("1/(1 - a*x*n)", "-log(1 - a*x*n)/(a*x)"),
+    ("1/(1 - 2*x*y*n)", "-log(1 - 2*x*y*n)/(2*x*y)"),
+    ("(1 + y + n^2)/(1 - x*n)", "(1+y)*(-log(1-x*n)/x) - log(1-x*n)/x^3 - n/x^2 - n^2/(2*x)"),
+    ("1/((1 - x*n)*(1 - y*n))", "(log(1-y*n) - log(1-x*n))/(x-y)"),
+    ("log(1 - x*n)", "-(1 - x*n)*log(1 - x*n)/x - n"),
+])
+def test_removable_singularities_of_the_result(integrand, expected):
+    result = pg.integral_from_zero(integrand, "n")
+    names = _names(integrand, expected)
+    for shift in range(3):
+        assert _difference_at(f"({result}) - ({expected})", names, shift) < TOLERANCE, result
+
+
+def test_parametric_slopes():
+    for integrand, expected in [("p/(1-(1-p)*n)", "-p/(1-p)*log(1-(1-p)*n)"),
+                                ("n*log(1 - p*x*n)", "(n^2/2 - 1/(2*p^2*x^2))*log(1 - p*x*n) - n^2/4 - n/(2*p*x)")]:
+        result = pg.integral_from_zero(integrand, "n", ["p"])
+        names = _names(integrand, expected)
+        for shift in range(3):
+            assert _difference_at(f"({result}) - ({expected})", names, shift) < TOLERANCE, result
+
+
+def test_the_limit_at_a_removable_singularity():
+    # the value where the closed form is 0/0 is its limit; marginal takes it (series at the point)
+    assert pg.Dist("1/(1 - x*n)").integral_from_zero("n").marginal(["n"]) == pg.Dist("-log(1-n)")
+
+
+@pytest.mark.parametrize("integrand", ["1/(x-n)", "1/n", "1/(p-n)", "log(x+n)", "1/(1-n) + 1/(x+y-n)"])
+def test_integrands_not_analytic_at_the_origin_are_refused(integrand):
+    with pytest.raises(pg.IntegrationError, match="not analytic at the origin"):
+        pg.integral_from_zero(integrand, "n", ["p"])

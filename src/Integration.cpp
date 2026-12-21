@@ -429,6 +429,23 @@ namespace prodigy {
             return std::nullopt;
         }
 
+        // why the integrand J is not analytic at the origin, or nothing if it is: J as written or J.normal() (equal to
+        // J as a function, e.g. without the k^(-1) of k*(exp(k) - 1)/k) passes notAnalytic
+        std::optional<std::string> integrandNotAnalytic(const ex& J, const exmap& origin) {
+            auto reason = notAnalytic(J, origin);
+            if (!reason) {
+                return std::nullopt;
+            }
+            try {
+                if (!notAnalytic(J.normal(), origin)) {
+                    return std::nullopt;
+                }
+            } catch (const std::exception&) {
+                // e.g. a division by zero in normal(): the reason of the written form stands
+            }
+            return reason;
+        }
+
         void check(const ex& G, const ex& integrand, const symbol& k, const exset& variables) {
             exmap origin;
             for (const auto& v : variables) {
@@ -441,8 +458,9 @@ namespace prodigy {
             if (!isZero(G.subs(k == 0, subs_options::no_pattern), k)) {
                 throw checkFailed(text(G) + " is not shown to be 0 at " + text(k) + " = 0");
             }
-            if (auto reason = notAnalytic(G, origin)) {
-                throw checkFailed(text(G) + " is not analytic at the origin: " + *reason);
+            // G need not be checked itself: see integralFromZero in Integration.h
+            if (auto reason = integrandNotAnalytic(integrand, origin)) {
+                throw checkFailed("the integrand is not analytic at the origin: " + *reason);
             }
         }
 
@@ -457,15 +475,15 @@ namespace prodigy {
         }
         ex G;
         try {
-            G = propose(integrand, k, variables);
             exmap origin;
             for (const auto& v : variables) {
                 origin[v] = 0;
             }
             origin[k] = 0;
-            // e.g. a parameter in the slope of a pole: -p/(1 - p)*log(1 - (1 - p)*k) is undefined at p = 1
-            if (auto reason = notAnalytic(G, origin)) {
-                throw outside("the integral " + text(G) + " is not analytic at the origin: " + *reason);
+            G = propose(integrand, k, variables);
+            // e.g. a pole at the origin: 1/(x - k), where the log of the pole is fine for x > 0 only
+            if (auto reason = integrandNotAnalytic(integrand, origin)) {
+                throw outside("the integrand is not analytic at the origin: " + *reason);
             }
         } catch (const outside& e) {
             throw integration_error(prefix(integrand, k) + "outside the classes: " + e.what());

@@ -50,7 +50,7 @@ namespace {
             ADD_FAILURE() << J << " was integrated to " << G;
         } catch (const integration_error& e) {
             std::string message = e.what();
-            EXPECT_NE(message.find(reason), std::string::npos) << message;
+            EXPECT_NE(message.find(reason), std::string::npos) << message << " (expected: " << reason << ")";
         }
     }
 
@@ -61,7 +61,7 @@ namespace {
         } catch (const integration_error& e) {
             std::string message = e.what();
             EXPECT_NE(message.find("check failed"), std::string::npos) << message;
-            EXPECT_NE(message.find(reason), std::string::npos) << message;
+            EXPECT_NE(message.find(reason), std::string::npos) << message << " (expected: " << reason << ")";
         }
     }
 }
@@ -134,8 +134,10 @@ TEST(Integration, logarithmsWithPolynomialCoefficients) {
             integrated(pow(k, m) * log(arg) * p + 1 / (1 - k));
         }
     }
-    // a variable in the slope: analytic in this form only with enough powers of it (see outsideTheClasses)
+    // a variable or a parameter in the slope: the result has a removable singularity where the slope is 0
     for (int m = 0; m <= 2; ++m) {
+        integrated(pow(k, m) * log(1 - x * k));
+        integrated(pow(k, m) * (1 + y) * log(1 - p * x * k));
         integrated(pow(x, m + 1) * pow(k, m) * log(1 - x * k));
     }
     integrated(log(1 - k) + log(2 - k) * k);
@@ -163,15 +165,40 @@ TEST(Integration, outsideTheClasses) {
     expectOutside(1 / (1 + exp(k)), "exponential in k in a denominator");
     expectOutside(1 / log(1 - k), "logarithm in k in a denominator");
     expectOutside(numeric(0.5) * k, "inexact number");
-    // not analytic at the origin for every parameter value: the parameter in the slope (p = 1), a pole at 0
-    expectOutside(p / (1 - (1 - p) * k), "not analytic at the origin");
-    expectOutside(parsed("(x + y*k)/(p*k + 1)"), "not analytic at the origin");
+    // integrands not analytic at the origin of the variables (for some parameter value): still refused
     expectOutside(1 / (x - k), "not analytic at the origin");
+    expectOutside(1 / (x + y - k), "not analytic at the origin");
     expectOutside(1 / k, "not analytic at the origin");
-    // analytic, but the closed form only after cancellation between its terms: -((1 - x*k)*log(1 - x*k))/x - k
-    // has x^(-1); and the partial fractions of poles that coincide at the origin have (x - y)^(-1)
-    expectOutside(log(1 - x * k), "not analytic at the origin");
-    expectOutside(1 / ((1 - x * k) * (1 - y * k)), "not analytic at the origin");
+    expectOutside(x / (1 - k / x), "not analytic at the origin");
+    expectOutside(1 / (p - k), "not analytic at the origin");
+    expectOutside(1 / (1 - k) + 1 / (x - k), "not analytic at the origin");
+    expectOutside(log(x + k), "not analytic at the origin");
+    expectOutside(k * log(x - k), "not analytic at the origin");
+}
+
+// the integrand is analytic at the origin, the closed form only after its terms cancel (a removable singularity
+// where a slope or a difference of slopes is 0); accepted, the check is on the integrand (see Integration.h)
+TEST(Integration, removableSingularitiesOfTheResult) {
+    // Prodigy PR 9, gamblers_ruin: -log(1 - a*x*k)/(a*x), analytic (= k + a*x*k^2/2 + ...)
+    possymbol av("a");
+    ex G = integralFromZero(1 / (1 - av * x * k), k, exset{k, x, av});
+    EXPECT_TRUE((G + log(1 - av * x * k) / (av * x)).normal().is_zero()) << G;
+    // 1/(1 - c*m*k) with monomials m in the other variables and polynomial factors
+    for (const ex& m : std::vector<ex>{x, x * y, pow(x, 2) * y, p * x, ex(numeric(1, 3)) * y}) {
+        integrated(1 / (1 - m * k));
+        integrated(1 / (1 - p * m * k));
+        integrated((1 + x + pow(k, 2)) / (1 - m * k));
+        integrated(pow(k, 2) * (y - p) / (2 - m * k));
+        integrated(1 / pow(1 - m * k, 2));
+    }
+    // a parameter in the slope (removable at p = 1, p = 0), poles that coincide at the origin (at x = y)
+    integrated(p / (1 - (1 - p) * k));
+    integrated(parsed("(x + y*k)/(p*k + 1)"));
+    integrated(1 / ((1 - x * k) * (1 - y * k)));
+    integrated((1 + k) / ((1 - x * k) * (2 - p * k) * (3 + y * k)));
+    integrated(log(1 - x * k) + k * log(1 + p * y * k) + 1 / (1 - x * y * k));
+    // the series of -log(1 - x*k)/x - its value at x = 0 is the limit: k
+    EXPECT_EQ(integralFromZero(1 / (1 - x * k), k, variables).series(x == 0, 2).coeff(x, 0), k);
 }
 
 TEST(Integration, checkRejectsWrongIntegrals) {
@@ -183,16 +210,21 @@ TEST(Integration, checkRejectsWrongIntegrals) {
     // right constant but exp(k - 1) written differently: accepted, the rewrite merges exp
     checkIntegralFromZero(exp(k - 1) - exp(ex(-1)), exp(ex(-1)) * exp(k), k, variables);
     expectRejected(2 * exp(k / 2) - 1, exp(k / 2), "0 at k = 0");
-    // right derivative and value, but undefined at p = 1
-    expectRejected(-p / (1 - p) * log(1 - (1 - p) * k), p / (1 - (1 - p) * k), "not analytic");
+    // right derivative and value, with a removable singularity at p = 1: accepted, the integrand is analytic
+    checkIntegralFromZero(-p / (1 - p) * log(1 - (1 - p) * k), p / (1 - (1 - p) * k), k, variables);
+    // right derivative and value, but the integrand has a pole at the origin (x = k = 0)
+    expectRejected(log(x) - log(x - k), 1 / (x - k), "integrand is not analytic");
 }
 
 TEST(Integration, dist) {
     Dist d("1/(2-n)");
     EXPECT_EQ(d.integralFromZero("n"), Dist("log(2)-log(2-n)"));
     Dist geometric("p/(1-(1-p)*n)", "p");
-    EXPECT_THROW(geometric.integralFromZero("n"), integration_error);
-    EXPECT_THROW(geometric.integralFromZero("n"), not_implemented_error);
+    EXPECT_EQ(geometric.integralFromZero("n"), Dist("-p/(1-p)*log(1-(1-p)*n)", "p"));
+    EXPECT_EQ(Dist("1/(1-a*x*n)").integralFromZero("n"), Dist("-log(1-a*x*n)/(a*x)"));
+    Dist pole("1/(x-n)");
+    EXPECT_THROW(pole.integralFromZero("n"), integration_error);
+    EXPECT_THROW(pole.integralFromZero("n"), not_implemented_error);
     // integrating in a parameter: the origin is that of the variables only
     Dist inParameter("n/(1-p*n)", "p");
     EXPECT_EQ(inParameter.integralFromZero("p"), Dist("-log(1-p*n)", "p"));
