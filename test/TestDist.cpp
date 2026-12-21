@@ -351,3 +351,20 @@ TEST(Dist, realForm) {
     EXPECT_TRUE(realDist.isKnownAsParam("l"));
     EXPECT_EQ(realDist, Dist("2*exp(l*(x-1))*cos(2/3*Pi*y)", "l"));
 }
+
+// #39: isFiniteSupport and isPolynomial (in all variables) answer from the same form: as stored, else after normal()
+TEST(Dist, finiteSupportAndPolynomialAgree) {
+    for (const auto& [gf, finite] : std::vector<std::pair<std::string, bool>>{
+            {"(1 - x^3)/(1 - x)", true}, {"(1 - x^4*y^4)/(1 - x*y)", true}, {"(x^2 - y^2)/(x - y)/2", true},
+            {"p*(1 - x^5)/((1 - x)*(1 + p))", true}, {"x^2 + y", true}, {"(1 - x^3*y^2)/(1 - x*y)", false},
+            {"1/(2 - x)", false}, {"(1 - x^3)/(1 - x) + 1/(2 - y)", false}}) {
+        Dist d(gf, "p");
+        std::set<std::string> vars{"x"};
+        if (gf.find('y') != std::string::npos) {
+            vars.insert("y");
+        }
+        EXPECT_EQ(d.isFiniteSupport() == troolean::TRUE, finite) << gf;
+        EXPECT_EQ(d.isPolynomial(vars) == troolean::TRUE, finite) << gf;
+        EXPECT_EQ(d.isFiniteSupport(), d.isPolynomial(vars)) << gf;
+    }
+}

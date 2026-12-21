@@ -375,12 +375,14 @@ namespace prodigy {
 
         /*
          * attempts to prove that *this is finite-support, i.e., just finitely many coefficients are non-zero
+         * TRUE iff the gf is a polynomial in all variables, as stored or after normal() (the same test as isPolynomial
+         * with all variables), e.g. also (1 - x^3)/(1 - x); FALSE otherwise
          */
         troolean isFiniteSupport() const;
 
         /**
-         * determines whether *this is a polynomial in the given variables
-         * can be used as a heuristic for finite support
+         * determines whether *this is a polynomial in the given variables, as stored or after normal()
+         * TRUE for all variables iff isFiniteSupport is TRUE
          */
         troolean isPolynomial(const std::set<std::string>& vars) const;
 
@@ -467,26 +469,49 @@ namespace prodigy {
          *
          * in other words, the iterator ranges over the coefficients in the series expansion wrt. the given of the gf
          * underlying the given distribution
+         *
+         * If the logarithmic derivative F'/F of the gf F in the variable is a rational function B/A in it (rational
+         * gfs, exp(polynomial) or exp(rational) times rational ones, products and integer powers of these) and F is
+         * x^m*H with H(0) != 0 (A(0) != 0 after taking x^m out), the coefficients follow from the linear recurrence
+         * of A*H' = B*H with H(0) as start, each in normal(), in time linear in the number of coefficients so far for
+         * each new one at most (#27); a gf polynomial in the variable gives its coefficients directly; otherwise from the
+         * series of the rest, as before. All give the same coefficients.
          */
         class CoefficientIterator {
         private:
             str2sym _params;
             str2sym _vars;
+            ex _gf;
             ex _rest;
             ex _var;
             int _n;
+            // the recurrence (set up at the first next()): H = F/x^m, A*H' = B*H, _h the coefficients of H so far
+            bool _triedRecurrence = false;
+            bool _recurrence = false;
+            bool _polynomial = false;  // _h holds all coefficients of the polynomial gf
+            int _m = 0;
+            std::vector<ex> _a, _b, _h;
+            ex _taken = 0;
         public:
-            CoefficientIterator(Dist dist, ex var) : _params(std::move(dist._params)), _vars(std::move(dist._vars)), _rest(std::move(dist._gf)), _var(std::move(var)), _n(1) {}
+            CoefficientIterator(Dist dist, ex var) : _params(std::move(dist._params)), _vars(std::move(dist._vars)), _gf(dist._gf), _rest(std::move(dist._gf)), _var(std::move(var)), _n(1) {}
             Dist next();
-            Dist rest() const { return withSymbols(_rest); }
+            Dist rest() const;
         private:
             Dist withSymbols(const ex& gf) const;
+            void setUpRecurrence();
+            ex nextByRecurrence();
         };
         
         
         /*
          * update distribution according to assignment x := iid(D,y) where x and y are variables
-         * D is univariate with mass 1; a mass that is a number different from 1 is refused (std::invalid_argument
+         * D is the gf of one sample in its sample variable: its variable named x, else its only variable that is not
+         * a variable of *this (a placeholder, e.g. T in geometric("T", "1/2")); D may also contain variables of *this
+         * (the state), which keep their meaning: the result is the gf with y replaced by y*D (y a variable) or
+         * multiplied by D^y (y a number), x marginalized first if it is known and not y, as SymPy composes it
+         * (Prodigy's invariants, e.g. x := iid(1/2 + c*y/2, n) with c a state variable; #29). Any other variable in D
+         * (two placeholders, or one besides x) is refused with std::invalid_argument
+         * D has mass 1; a mass that is a number different from 1 is refused (std::invalid_argument
          * saying whether it is above or below 1), a mass with parameters is not checked: the result holds for the
          * parameter values for which the mass is 1
          * the function iid(D,y) returns the sum of y independent D-distributed samples
@@ -503,8 +528,8 @@ namespace prodigy {
          * e must be a non-negative integer
          *
          * less and leq return the truncated series: the expanded polynomial of the terms with x < e, because that is
-         * the form in which a finite support is visible without further work (isFiniteSupport checks the gf as it is
-         * stored, getTerms and isPolynomial need normal() otherwise, which for a closed form of a truncation means a
+         * the form in which a finite support is visible without further work (isFiniteSupport and isPolynomial try
+         * the gf as it is stored first and need normal() otherwise, which for a closed form of a truncation means a
          * gcd of a polynomial of degree e); its size grows with e
          * greater and geq return the remainder gf - (truncated series), which for a gf N/D with D depending on x is
          * written as one fraction (N - D*truncation)/D when that is smaller than the sum: the terms of degree < e

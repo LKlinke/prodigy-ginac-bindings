@@ -94,6 +94,18 @@ symbolically, exactly, never by numerical evaluation. Otherwise the expression i
 `is_real_form` of the result tells whether it worked: it is true if and only if the expression contains no complex
 number, i.e. its `expression_tree` has no `complex` node. Expressions that are real only by identities such as
 `sin(x)^2 + cos(x)^2 = 1`, or that contain `log` or non-integer powers of complex numbers, are not rewritten.
+In the result, the angle of `cos` and `sin` is written with the sign of the majority of its terms (`cos(Pi/3+sqrt(3)/2)`,
+not `cos(-Pi/3-sqrt(3)/2)`; the sign of `sin` moves out), and `cos` and `sin` of rational multiples of `Pi` are in
+radicals wherever GiNaC evaluates one of the two (e.g. `sin(2/5*Pi)` as `sqrt(5/8+1/8*sqrt(5))`, from
+`cos(2/5*Pi) = (sqrt(5)-1)/4`).
+
+### Coefficients
+
+`dist.coefficient_iterator("x")` returns the coefficients of the gf in `x` one by one (as distributions in the other
+variables); `it.rest()` is the gf without them. If `F'/F` is a rational function in `x` (rational gfs, `exp` of a
+polynomial or rational function times a rational one, e.g. a compound Poisson distribution), the coefficients follow
+from a linear recurrence, at a cost that does not grow with the length of a series; polynomials give theirs directly;
+other gfs take them from the series of the rest. `scripts/bench_coefficients.cpp` measures them.
 
 ### Integration
 

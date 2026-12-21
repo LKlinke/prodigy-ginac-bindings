@@ -601,6 +601,22 @@ namespace prodigy {
         }
 
         /*
+         * how e is written: -1 with a minus sign, 1 without, 0 undecided; a sum by the majority of its terms (so
+         * -(Pi/3) - sqrt(3)/2 has one and its negative not, #32), undecided if as many terms have one as have not
+         */
+        int writtenSign(const ex &e) {
+            if (is_a<add>(e)) {
+                int minus = 0;
+                for (size_t i = 0; i < e.nops(); ++i) {
+                    minus += hasMinusSign(e.op(i)) ? 1 : 0;
+                }
+                int plus = static_cast<int>(e.nops()) - minus;
+                return minus > plus ? -1 : (minus < plus ? 1 : 0);
+            }
+            return hasMinusSign(e) ? -1 : 1;
+        }
+
+        /*
          * an angle r with cos(b) = cosSign*cos(r) and sin(b) = sinSign*sin(r)
          */
         struct Angle {
@@ -647,29 +663,64 @@ namespace prodigy {
          * also when one of them carries its sign as a factor -1 = exp(I*Pi)
          * b' = reduceModPi(b) and m = reduceModPi(-b') stand for the same orbit; m = -b' unless the multiple of Pi is
          * Pi/2 (then m = Pi/2 - c for b' = Pi/2 + c). The set {b', m} is the same for every angle +-b + k*Pi, so r is
-         * chosen from it by a rule that does not depend on which one came: the one without a minus sign, if exactly
-         * one has it, otherwise the smaller one in GiNaC's order
+         * chosen from it by a rule that does not depend on which one came: the one written without a minus sign (see
+         * writtenSign; for sums the majority of their terms), if they differ in it, otherwise the smaller one in
+         * GiNaC's order. So the sign of the argument of cos is dropped and that of sin moves out, for sums too (#32)
          */
         Angle angle(const ex &arg) {
             Angle b = reduceModPi(arg);
             // cos(-b') = s*cos(m), sin(-b') = s*sin(m), so cos(b') = s*cos(m), sin(b') = -s*sin(m)
             Angle m = reduceModPi(-b.r);
-            bool bMinus = hasMinusSign(b.r);
-            bool useM = bMinus != hasMinusSign(m.r) ? bMinus : m.r.compare(b.r) < 0;
+            int bSign = writtenSign(b.r);
+            int mSign = writtenSign(m.r);
+            bool useM = bSign != mSign ? mSign > bSign : m.r.compare(b.r) < 0;
             if (useM) {
                 return {m.r, b.cosSign * m.cosSign, -b.sinSign * m.sinSign};
             }
             return b;
         }
 
+        /*
+         * cos(r) and sin(r) for r = q*Pi with q rational in (-1/2, 1/2] (as angle returns it), in radicals where GiNaC
+         * evaluates only one of them: it evaluates cos(k*Pi/5) but not sin(k*Pi/5), sin at odd multiples of Pi/10 but
+         * not cos (#32). There cos(r) >= 0 and sin(r) has the sign of q, so the other one is sqrt(1 - c^2) with that sign
+         */
+        ex otherByPythagoras(const ex &evaluated, int sign) {
+            return sign * sqrt((1 - evaluated * evaluated).expand());
+        }
+
+        std::optional<numeric> rationalMultipleOfPi(const ex &r) {
+            ex q = (r / Pi).expand();
+            if (is_a<numeric>(q) && ex_to<numeric>(q).is_rational()) {
+                return ex_to<numeric>(q);
+            }
+            return std::nullopt;
+        }
+
         ex cosOf(const ex &arg) {
             Angle a = angle(arg);
-            return a.cosSign * cos(a.r);
+            ex c = cos(a.r);
+            if (is_a<function>(c)) {
+                auto q = rationalMultipleOfPi(a.r);
+                ex s = sin(a.r);
+                if (q && !is_a<function>(s)) {
+                    c = otherByPythagoras(s, 1);
+                }
+            }
+            return a.cosSign * c;
         }
 
         ex sinOf(const ex &arg) {
             Angle a = angle(arg);
-            return a.sinSign * sin(a.r);
+            ex s = sin(a.r);
+            if (is_a<function>(s)) {
+                auto q = rationalMultipleOfPi(a.r);
+                ex c = cos(a.r);
+                if (q && !is_a<function>(c)) {
+                    s = otherByPythagoras(c, q->is_negative() ? -1 : 1);
+                }
+            }
+            return a.sinSign * s;
         }
 
         // cosh and sinh are not in Prodigy's language, exp is
@@ -957,6 +1008,15 @@ namespace prodigy {
         }
     }
 
+    /*
+     * whether gf is a polynomial in vars: as stored (fast, e.g. the truncations of the filters) or after normal(),
+     * which cancels fractions that are polynomials, e.g. (1 - x^3)/(1 - x) (#39). isPolynomial and isFiniteSupport
+     * both answer from it, so they agree on every gf
+     */
+    static bool polynomialIn(const ex& gf, const lst& vars) {
+        return gf.is_polynomial(vars) || gf.normal().is_polynomial(vars);
+    }
+
     troolean Dist::isPolynomial(const std::set<std::string>& vars) const {
         lst varEx;
         for (const auto &var : vars){
@@ -967,7 +1027,7 @@ namespace prodigy {
                 varEx.append(symbol(var));
             }
         }
-        if(_gf.normal().is_polynomial(varEx)) {
+        if(polynomialIn(_gf, varEx)) {
             return troolean::TRUE;
         }
         return troolean::FALSE;
@@ -978,7 +1038,7 @@ namespace prodigy {
         for(const auto& var : _vars) {
             vars.append(var.second);
         }
-        if(_gf.is_polynomial(vars)) {
+        if(polynomialIn(_gf, vars)) {
             return troolean::TRUE;
         }
         return troolean::FALSE;
@@ -1771,7 +1831,6 @@ namespace prodigy {
                     : ex_to<numeric>(dMass) > 1 ? "above 1" : "below 1 (a sub distribution)");
             throw std::invalid_argument(msg.str());
         }
-        EXPECTS(d.isUnivariate() == troolean::TRUE, "the distribution wrapped into iid must be univariate");
         auto exX = parseWithKnownSymbs(x);
         auto exY = parseWithKnownSymbs(y);
         EXPECTS(is_a<symbol>(exX), "Cannot assign a value to " + x);
@@ -1779,11 +1838,34 @@ namespace prodigy {
 
         Dist result(*this);
 
-        auto substitute = d._gf;
-
-        // make temp variable to actual x variable:
-        for(auto sym : d._vars)
-                substitute = substitute.subs(sym.second == exX);
+        // the sample variable of d: its variable named x, else its only variable that is not a variable of *this
+        // (a placeholder such as T in geometric("T", "1/2")); its other variables are variables of *this, the state,
+        // and keep that meaning, e.g. c in x := iid(1/2 + c*y/2, n) (#29); setGf links them by name
+        std::optional<ex> sampleVar;
+        if (d._vars.count(x)) {
+            sampleVar = d._vars.at(x);
+        } else {
+            std::vector<std::string> placeholders;
+            for (const auto& var : d._vars) {
+                if (!isKnownAsVar(var.first)) {
+                    placeholders.push_back(var.first);
+                }
+            }
+            EXPECTS(placeholders.size() <= 1, "in " + x + " := iid(D, " + y + "), D has the variables " +
+                    placeholders.at(0) + " and " + placeholders.at(1) + ", which are neither " + x +
+                    " nor variables of the distribution; the sample variable must be " + x + " or the only such one");
+            if (placeholders.size() == 1) {
+                sampleVar = d._vars.at(placeholders.front());
+            }
+        }
+        for (const auto& var : d._vars) {
+            if (sampleVar && var.second.is_equal(*sampleVar)) {
+                continue;
+            }
+            EXPECTS(isKnownAsVar(var.first), "in " + x + " := iid(D, " + y + "), D has the variable " + var.first +
+                    ", which is neither the sample variable nor a variable of the distribution");
+        }
+        auto substitute = sampleVar ? d._gf.subs(*sampleVar == exX, subs_options::no_pattern) : d._gf;
 
         // the parameters of d are parameters of the result; setGf replaces d's parameter symbols by the result's
         for(const auto& param : d._params) {
@@ -1933,12 +2015,114 @@ namespace prodigy {
         return result;
     }
 
+    void Dist::CoefficientIterator::setUpRecurrence() {
+        _triedRecurrence = true;
+        const ex& x = _var;
+        try {
+            if (!_gf.has(x)) {
+                return;
+            }
+            if (_gf.is_polynomial(x)) {
+                // e.g. a truncation of a filter: its coefficients directly (A = 1, B = 0 would not hold; _h holds them)
+                ex p = _gf.expand();
+                _h.clear();
+                for (int k = 0; k <= p.degree(x); ++k) {
+                    _h.push_back(p.coeff(x, k).normal());
+                }
+                _polynomial = true;
+                _recurrence = true;
+                return;
+            }
+            // the logarithmic derivative B/A, rational in x with coefficients free of x
+            ex L = (_gf.diff(ex_to<symbol>(x)) / _gf).normal();
+            ex nd = L.numer_denom();
+            ex B = nd.op(0).expand(), A = nd.op(1).expand();
+            if (!A.is_polynomial(x) || !B.is_polynomial(x)) {
+                return;
+            }
+            int m = 0;
+            if (A.coeff(x, 0).normal().is_zero()) {
+                // a simple pole of B/A at 0 with residue m: F = x^m*H; else (a pole of higher order, a residue that
+                // is no natural number) F has no such form
+                if (A.ldegree(x) != 1) {
+                    return;
+                }
+                ex residue = (B.coeff(x, 0) / A.coeff(x, 1)).normal();
+                if (!residue.info(info_flags::nonnegint)) {
+                    return;
+                }
+                m = ex_to<numeric>(residue).to_int();
+                nd = (L - m / x).normal().numer_denom();
+                B = nd.op(0).expand();
+                A = nd.op(1).expand();
+                if (!A.is_polynomial(x) || !B.is_polynomial(x) || A.coeff(x, 0).normal().is_zero()) {
+                    return;
+                }
+            }
+            ex h0 = (_gf * pow(x, -m)).normal().subs(x == 0, subs_options::no_pattern).normal();
+            if (h0.is_zero() || h0.has(x)) {
+                return;
+            }
+            std::vector<ex> a, b;
+            for (int i = 0; i <= A.degree(x); ++i) {
+                a.push_back(A.coeff(x, i));
+            }
+            for (int j = 0; j <= B.degree(x); ++j) {
+                b.push_back(B.coeff(x, j));
+            }
+            _a = std::move(a);
+            _b = std::move(b);
+            _h = {h0};
+            _m = m;
+            _recurrence = true;
+        } catch (const std::exception&) {
+            // e.g. a division by zero (F = 0, or H undefined at 0 as written): the series
+        }
+    }
+
+    ex Dist::CoefficientIterator::nextByRecurrence() {
+        // the coefficient of x^(_n - 1): 0 below x^m, then the coefficients of H
+        int k = _n - 1 - _m;
+        if (k < 0 || (_polynomial && k >= static_cast<int>(_h.size()))) {
+            return 0;
+        }
+        while (static_cast<int>(_h.size()) <= k) {
+            // coefficient of x^n in A*H' = B*H: sum_i a_i (n-i+1) h_(n-i+1) = sum_j b_j h_(n-j), solved for h_(n+1)
+            int n = static_cast<int>(_h.size()) - 1;
+            ex sum = 0;
+            for (int j = 0; j < static_cast<int>(_b.size()) && n - j >= 0; ++j) {
+                sum += _b[j] * _h[n - j];
+            }
+            for (int i = 1; i < static_cast<int>(_a.size()) && n - i + 1 >= 0; ++i) {
+                sum -= _a[i] * (n - i + 1) * _h[n - i + 1];
+            }
+            _h.push_back((sum / (_a[0] * (n + 1))).normal());
+        }
+        return _h[k];
+    }
+
     Dist Dist::CoefficientIterator::next() {
+        if (!_triedRecurrence) {
+            setUpRecurrence();
+        }
+        if (_recurrence) {
+            ex coefficient = nextByRecurrence();
+            _taken += coefficient * pow(_var, _n - 1);
+            _n++;
+            return withSymbols(coefficient);
+        }
         ex nextTerm = truncatedSeries(_rest, _var, _n);
         _n++;
         _rest = (_rest - nextTerm).normal();
         ex nextCoeff = atOne(nextTerm, _var);
         return withSymbols(nextCoeff);
+    }
+
+    Dist Dist::CoefficientIterator::rest() const {
+        if (_recurrence) {
+            return withSymbols((_gf - _taken).normal());
+        }
+        return withSymbols(_rest);
     }
 
     Dist Dist::CoefficientIterator::withSymbols(const ex &gf) const {
