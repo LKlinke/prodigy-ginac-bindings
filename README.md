@@ -104,21 +104,30 @@ number, i.e. its `expression_tree` has no `complex` node. Expressions that are r
 prodigy_ginac.integral_from_zero("1/(2-n)", "n")         # '-log(2-n)+log(2)'
 prodigy_ginac.integral_from_zero("ok*exp(k/2)", "k")     # '2*exp(1/2*k)*ok-2*ok'
 prodigy_ginac.integral_from_zero("-log(1-r)", "r")       # '-(-1+r)*log(1-r)+r'
-prodigy_ginac.integral_from_zero("p/(1-(1-p)*n)", "n", ["p"])  # IntegrationError: not analytic at the origin
+prodigy_ginac.integral_from_zero("1/(1-a*x*n)", "n")    # '-log(1-a*x*n)*x^(-1)*a^(-1)' (up to the order of factors)
+prodigy_ginac.integral_from_zero("1/(x-n)", "n")        # IntegrationError: not analytic at the origin
 prodigy_ginac.integral_from_zero(dist, "n")              # or dist.integral_from_zero("n"): same symbol table
 ```
 
 The integrands it computes (all other symbols and functions free of `k`, such as `exp(x)` or `log(2)`, are coefficients):
 rational functions in `k` whose denominator factors over the rationals into factors of degree at most 1 in `k`
 (partial fractions; a simple pole gives `log(P) - log(P(0))` with `P(0) > 0`), sums of `p(k)*exp(c*k)` with `p`
-polynomial in `k` and `c` a rational number, and sums of `q(k)*log(a + b*k)` with `q` polynomial in `k`. Every result is
-checked before it is returned: its derivative minus the integrand and its value at 0 are zero exactly (after writing
-`exp(a + b)` as `exp(a)*exp(b)`), and it is analytic at the origin of the variables (every denominator and `log` argument
-is a non-zero number there), so it holds for every value of the parameters. Anything else raises
-`prodigy_ginac.IntegrationError`, a `NotImplementedError` whose message names the integrand and the reason: never an
-approximate or unchecked result. Not computed, for example: `1/(4+k^2)`, `exp(k)/(2-k)`, `exp(x*k)`, `log(1-k)^2`,
-`exp(k)*log(1-k)`, and closed forms that are analytic only after their terms cancel, such as `∫ log(1-x*k)`, whose
-closed form has `1/x`.
+polynomial in `k` and `c` a rational number, and sums of `q(k)*log(a + b*k)` with `q` polynomial in `k`.
+
+**The guarantee.** Every result `G` is checked before it is returned: its derivative minus the integrand and its value
+at 0 are zero exactly (after writing `exp(a + b)` as `exp(a)*exp(b)`), and the integrand is analytic at the origin of
+the variables (every denominator and `log` argument is a non-zero number there, independent of the parameters). Then
+the integral from 0 is analytic there too, for every value of the parameters (the power series integrated term by term),
+and `G` is that function. Its closed form may be `0/0` on a smaller set, e.g. `-log(1-a*x*n)/(a*x)` at `a*x = 0` or
+`-p/(1-p)*log(1-(1-p)*n)` at `p = 1`; these singularities are removable and the value there is the limit (evaluation
+at 1 and `marginal` take it; substituting the point with `subs` divides by zero and raises). An integrand that is not
+analytic at the origin, such as `1/(x-n)`, `1/n`, `log(x+n)` or `1/(p-n)`, is refused, even if its integral exists for
+some values. Anything else raises `prodigy_ginac.IntegrationError`, a `NotImplementedError` whose message names the
+integrand and the reason: never an approximate or unchecked result. Not computed, for example: `1/(4+k^2)`,
+`exp(k)/(2-k)`, `exp(x*k)`, `log(1-k)^2` and `exp(k)*log(1-k)`.
+
+Since 0.1.0 (the first version with this guarantee; 0.0.11 refused closed forms with such removable singularities):
+the integration is an extension of GiNaC, which has no symbolic integration, so the version moved from 0.0.x to 0.1.
 
 Before it was published on PyPI, the module was installed from Git as `pygin` (version 1.0); the package `pygin` on PyPI
 is an unrelated project.
