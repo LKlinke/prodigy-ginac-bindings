@@ -17,9 +17,12 @@ def test_power_operator_of_python(python, ginac):
 
 
 def test_normal_keeps_factors_and_cancels():
-    assert pg.normal("(p*x - p)/(x^2 - 1)", ["p"]) == "p*(1+x)^(-1)"
+    # compared as expressions: the printed order of factors depends on the order in which symbols were created
+    assert pg.Dist(pg.normal("(p*x - p)/(x^2 - 1)", ["p"]), ["p"]) == pg.Dist("p/(1+x)", ["p"])
+    assert "x^2" not in pg.normal("(p*x - p)/(x^2 - 1)", ["p"])
     numerator, denominator = pg.numer_denom("(p*x - p)/(x^2 - 1)", ["p"])
-    assert (numerator, denominator) == ("p", "1+x")
+    assert numerator == "p"
+    assert pg.Dist(denominator) == pg.Dist("1+x")
     d = pg.Dist("(1-p)^2*x/(2-2*x) + (1-p)^2*x/(2-2*x)", ["p"])
     assert d.normal() == d
     assert pg.normal(d) == d
