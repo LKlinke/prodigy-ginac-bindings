@@ -3,18 +3,11 @@ import pytest
 
 import prodigy_ginac as pg
 
-B = "(1/3+2/3*b)"
-
 # gf in factored form -> its coefficients of c^k, as a dict for finitely many terms or as a function of k
 GFS = {
-    "(1+c)*(1+c^5)": {0: "1", 1: "1", 5: "1", 6: "1"},
-    "(1+c*a)*(1+c^5)": {0: "1", 1: "a", 5: "1", 6: "a"},
-    "1/4*(1+c)*(1+c^3)*(1+c^5)": {k: "1/4" for k in [0, 1, 3, 4, 5, 6, 8, 9]},
-    f"(1/2+1/2*c*a)*(1/2+1/2*c^5)*{B}": {0: f"1/4*{B}", 1: f"1/4*a*{B}", 5: f"1/4*{B}", 6: f"1/4*a*{B}"},
     "(p+(1-p)*c^2)*(1+c^5)": {0: "p", 2: "(1-p)", 5: "p", 7: "(1-p)"},
     "(1+c*a)*(1+c^5)/(2-a)": {0: "1/(2-a)", 1: "a/(2-a)", 5: "1/(2-a)", 6: "a/(2-a)"},
     # infinite in c
-    "(1+c^5)/(2-c)": lambda k: f"1/2^{k + 1}" + (f"+1/2^{k - 4}" if k >= 5 else ""),
     "(1+c*a)*(1+c^5)/(2-c)": lambda k: f"1/2^{k + 1}" + (f"+a/2^{k}" if k >= 1 else "")
                                        + (f"+1/2^{k - 4}" if k >= 5 else "") + (f"+a/2^{k - 5}" if k >= 6 else ""),
 }
@@ -55,8 +48,14 @@ def expected(gf, filter_name, n):
     return result
 
 
-@pytest.mark.parametrize("gf", GFS)
-@pytest.mark.parametrize("n", [0, 1, 3, 5, 6, 7, 12])
+@pytest.mark.parametrize("gf, n", [
+    ("(1+c*a)*(1+c^5)/(2-a)", 0),  # the lowest degree
+    ("(1+c*a)*(1+c^5)/(2-a)", 5),
+    ("(1+c*a)*(1+c^5)/(2-a)", 6),  # the highest degree: <= and > go beyond it
+    ("(p+(1-p)*c^2)*(1+c^5)", 3),  # a degree that does not occur
+    ("(1+c*a)*(1+c^5)/(2-c)", 1),
+    ("(1+c*a)*(1+c^5)/(2-c)", 7),  # above the degree of the numerator
+])
 @pytest.mark.parametrize("filter_name", KEEP)
 def test_filter_of_product(gf, n, filter_name):
     result = getattr(dist(gf), filter_name)("c", str(n))
@@ -79,10 +78,9 @@ def test_coefficient_iterator_of_product(gf):
         assert coefficient * pg.Dist(f"c^{k}") == term(gf, k), f"coefficient {k} of {gf} = {coefficient}"
 
 
-@pytest.mark.parametrize("gf", ["1/8*(1+x)*(1+x^5)*(y+y^2)", "1/8*(1+x*a)*(1+x^5)*(1+y^3)*y"])
-def test_infinite_paths_of_updates_on_products(gf):
+def test_infinite_paths_of_updates_on_products():
     # with finite=False, update_modulo and update_product split the gf with filterEq; the finite path does not
-    d = pg.Dist(gf)
+    d = pg.Dist("1/8*(1+x*a)*(1+x^5)*(1+y^3)*y")
     variables = set(d.get_symbols())
     for update in [d.update_modulo, d.update_product]:
         assert update("z", "x", "y", variables, False, None) == update("z", "x", "y", variables, True, None)

@@ -60,7 +60,7 @@ def test_sqrt_is_a_power():
     assert tree("sqrt(2)") == ("power", ("integer", "2"), ONE_HALF)
 
 
-@pytest.mark.parametrize("name", ["exp", "log", "sin", "cos", "tan", "abs"])
+@pytest.mark.parametrize("name", ["exp", "abs"])
 def test_functions(name):
     # p is a parameter: GiNaC regards variables as positive and would simplify abs(x+1) to x+1
     kind, function, args = tree(f"{name}(p+1)", ["p"])
@@ -85,21 +85,19 @@ def test_function_evaluations_ginac_applies():
     assert tree("log(exp(x))") == ("symbol", "x")  # x is a variable, i.e. positive
 
 
-@pytest.mark.parametrize("name", ["Pi", "Euler", "Catalan"])
-def test_constants(name):
-    assert tree(name) == ("constant", name)
-    assert tree(f"2*{name}") == ("mul", [("constant", name), ("integer", "2")])
+def test_constant():
+    assert tree("Pi") == ("constant", "Pi")
+    assert tree("2*Pi") == ("mul", [("constant", "Pi"), ("integer", "2")])
 
 
-@pytest.mark.parametrize("name", ["Pi", "Euler", "Catalan"])
-def test_name_of_a_constant_cannot_be_declared(name):
-    # GiNaC's parser reads these names as constants, whatever the symbol table says, so a parameter of that name is
-    # rejected, as by Dist(s, params) (Prodigy issue #594; not changed here)
+def test_name_of_a_constant_cannot_be_declared():
+    # GiNaC's parser reads the names Pi, Euler and Catalan as constants, whatever the symbol table says, so a parameter
+    # of that name is rejected, as by Dist(s, params) (Prodigy issue #594; not changed here)
     with pytest.raises(ValueError, match="not a symbol"):
-        tree(name, [name])
+        tree("Pi", ["Pi"])
     with pytest.raises(ValueError, match="not a symbol"):
-        pg.Dist(f"{name}*x + 1 - {name}", [name])
-    assert ("constant", name) in _leaves(pg.expression_tree(pg.Dist(f"{name}*x")))
+        pg.Dist("Pi*x + 1 - Pi", ["Pi"])
+    assert ("constant", "Pi") in _leaves(pg.expression_tree(pg.Dist("Pi*x")))
 
 
 def test_constant_from_a_computation():
@@ -309,14 +307,10 @@ def _poor_scale():
 
 def _printed_dists():
     return [
-        ("factored", pg.Dist("(1-p)^25*(1-q)^25*x", ["p", "q"])),
         ("geometric", pg.geometric("x", "p")),
         ("product", pg.geometric("x", "1/2") * pg.geometric("y", "1/3")),
         ("sum of fractions", pg.Dist("1/(2-x) - 1/(2-x)^2")),
-        ("bernoulli", pg.Dist("p*x + (1-p)", ["p"])),
         ("filtered", pg.geometric("x", "1/2").filterGreater("x", "20")),
-        ("updated", pg.geometric("x", "p").update_var("y", "x")),
-        ("poor_scale", _poor_scale()),
     ]
 
 

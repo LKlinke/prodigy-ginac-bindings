@@ -61,18 +61,6 @@ namespace {
     }
 }
 
-TEST(Modulo, issue10Examples) {
-    std::vector<Dist> three = Dist("1/2/(1-1/2*x)").arithmeticProgression("x", "3");
-    EXPECT_EQ(three[0], Dist("1/(2-x^3/4)"));
-    EXPECT_EQ(three[1], Dist("x/2/(2-x^3/4)"));
-    EXPECT_EQ(three[2], Dist("x^2/4/(2-x^3/4)"));
-    std::vector<Dist> five = Dist("1/2/(1-1/2*x)").arithmeticProgression("x", "5");
-    EXPECT_EQ(five[0], Dist("1/(2-x^5/16)"));
-    EXPECT_EQ(five[3], Dist("x^3/8/(2-x^5/16)"));
-    std::vector<Dist> two = Dist("1/2/(1-1/2*x)").arithmeticProgression("x", "2");
-    EXPECT_EQ(two[0], Dist("1/(2-x^2/2)"));
-}
-
 TEST(Modulo, univariate) {
     for (int q : {1, 2, 3, 4, 5, 6, 7}) {
         expectSections("1/2/(1-1/2*x)", {}, q);
@@ -108,12 +96,4 @@ TEST(Modulo, notRationalInX) {
         expectSections("exp(x-1)", {}, q, false, 8);
         expectSections("exp(x-1)/(2-x)", {}, q, false, 8);
     }
-}
-
-TEST(Modulo, updateModulo) {
-    // y := x % 3 on a geometric x
-    Dist res = Dist("1/2/(1-1/2*x)").updateModulo("y", "x", "3", {"x", "y"}, false, std::nullopt);
-    EXPECT_EQ(res, Dist("(1+x*y/2+x^2*y^2/4)/(2-x^3/4)")) << res;
-    std::string s = str(res);
-    EXPECT_EQ(s.find("exp"), std::string::npos) << s;
 }

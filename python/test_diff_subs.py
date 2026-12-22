@@ -9,17 +9,22 @@ def test_diff():
     assert d.diff("x") == pg.Dist("p*(1-p)*n/(1-(1-p)*n*x)^2", "p")
     assert d.diff("p") == pg.Dist("(1-n*x)/(1-(1-p)*n*x)^2", "p")
     assert d.diff("y") == pg.Dist("0")
-    with pytest.raises(ValueError):
-        d.diff("2*x")
+    assert pg.Dist("exp(k-1)*log(1-k)").diff("k") == pg.Dist("exp(k-1)*log(1-k)-exp(k-1)/(1-k)")
+    for no_name in ("2*x", "Pi"):
+        with pytest.raises(ValueError):
+            d.diff(no_name)
 
 
 def test_subs():
     d = pg.Dist("log(2)-log(2-n)")
     assert d.subs("n", "n*x") == pg.Dist("log(2)-log(2-n*x)")
+    assert d.subs("n", "0") == pg.Dist("0")
     assert d.subs("y", "x") == d
     parametric = pg.Dist("p/(1-(1-p)*n)", "p")
     assert parametric.subs("p", "1/2") == pg.Dist("1/(2-n)")
-    assert parametric.subs("n", "n*z*p").is_known_as_var("z")
+    # a new name is a variable, a known parameter stays one
+    substituted = parametric.subs("n", "n*z*p")
+    assert substituted.is_known_as_var("z") and substituted.is_known_as_param("p")
 
 
 def test_uniform_up_to_an_unbounded_bound():

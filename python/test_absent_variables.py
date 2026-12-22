@@ -16,6 +16,7 @@ GF = "(1+y+y^2)/3"
     (lambda d: d.update_division("y", "z", "2", None), "1"),
     (lambda d: d.update_modulo("y", "z", "2", {"y", "z"}, True, None), "1"),
     (lambda d: d.update_power("y", "2", "z", None), "y"),
+    (lambda d: d.update_power("y", "z", "2", None), "1"),
 ])
 def test_absent_operand_is_zero(update, expected):
     assert update(pg.Dist(GF)) == pg.Dist(expected)
