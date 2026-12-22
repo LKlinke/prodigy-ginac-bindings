@@ -917,7 +917,7 @@ namespace prodigy {
         return withGf(_gf.subs(symbolNamed(var) == parseWithKnownSymbs(by), subs_options::no_pattern));
     }
 
-    std::optional<std::map<std::string, ex>> Dist::solveParameters(const std::vector<std::string> &unknowns) const {
+    SystemSolutions Dist::solveParameters(const std::vector<std::string> &unknowns, const SolveControl &control) const {
         std::vector<ex> unknownSymbols;
         for (const auto &name : unknowns) {
             if (isKnownAsVar(name)) {
@@ -929,17 +929,15 @@ namespace prodigy {
         for (const auto &entry : _vars) {
             variables.insert(entry.second);
         }
+        CoefficientEquations system = coefficientEquations(_gf, variables, unknownSymbols);
         // a solution that makes the denominator of the normalised gf identically zero is none
-        std::optional<exmap> solution = linearSolve(coefficientEquations(_gf, variables), unknownSymbols,
-                                                    {_gf.normal().denom()});
-        if (!solution) {
-            return std::nullopt;
+        SystemSolutions result = solveSystem(system.equations, unknownSymbols, {system.denominator}, control);
+        if (!system.dependent.empty()) {
+            result.complete = false;
+            result.reason += (result.reason.empty() ? "" : "; ") + ("the terms " + system.dependent) +
+                             " may depend on each other";
         }
-        std::map<std::string, ex> values;
-        for (const auto &entry : *solution) {
-            values[ex_to<symbol>(entry.first).get_name()] = entry.second;
-        }
-        return values;
+        return result;
     }
 
     Dist Dist::marginal(const std::string &x) const {

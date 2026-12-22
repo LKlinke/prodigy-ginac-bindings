@@ -64,7 +64,7 @@ archs = ["native"]
 build-frontend = "build[uv]"
 test-requires = ["pytest"]
 test-sources = ["python"]
-test-command = "pytest python/test_wheel.py python/test_symbols.py python/test_filters.py python/test_modulo.py python/test_expectation.py python/test_removable_singularity.py python/test_absent_variables.py python/test_parametric_terms.py python/test_expression_tree.py python/test_real_form.py python/test_integration.py python/test_diff_subs.py python/test_lsolve.py python/test_quick_fixes.py && python python/test.py"
+test-command = "pytest python/test_wheel.py python/test_symbols.py python/test_filters.py python/test_modulo.py python/test_expectation.py python/test_removable_singularity.py python/test_absent_variables.py python/test_parametric_terms.py python/test_expression_tree.py python/test_real_form.py python/test_integration.py python/test_diff_subs.py python/test_solve_system.py python/test_quick_fixes.py python/test_type_info.py && python python/test.py"
 
 [tool.cibuildwheel.linux]
 manylinux-x86_64-image = "manylinux_2_28"
