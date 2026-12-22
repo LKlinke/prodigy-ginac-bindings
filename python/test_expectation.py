@@ -42,6 +42,8 @@ def test_parameters():
         dist.E("x^p")
     with pytest.raises(ValueError, match="neither a variable nor a parameter"):
         dist.E("p*x + z")
+    with pytest.raises(ValueError, match="considered a parameter"):
+        dist.E("p")
     assert pg.Dist(dist.E("x + y"), "p") == pg.Dist("(1-p)/p + 1/2", "p")
     assert pg.Dist(dist.E("p*x + 2*y"), "p") == pg.Dist("2-p", "p")
 
