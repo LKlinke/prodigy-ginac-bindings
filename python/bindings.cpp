@@ -135,44 +135,53 @@ ex integralOfExpression(const string& s, const string& var, const std::vector<st
     return integralFromZero(e, GiNaC::ex_to<GiNaC::symbol>(k), variables);
 }
 
-// a solution of linearSolve or Dist::solveParameters as names -> values (GiNaC's text), None if there is none
-std::optional<std::map<string, string>> solutionTexts(const std::optional<std::map<string, ex>>& solution) {
-    if (!solution) {
-        return std::nullopt;
-    }
-    std::map<string, string> texts;
-    for (const auto& entry : *solution) {
-        texts[entry.first] = toString(entry.second);
+// SystemSolutions with the solutions as names -> values (GiNaC's text)
+struct Solutions {
+    std::vector<std::map<string, string>> solutions;
+    bool complete;
+    string reason;
+};
+
+Solutions solutionTexts(const SystemSolutions& result) {
+    Solutions texts{{}, result.complete, result.reason};
+    for (const auto& solution : result.solutions) {
+        std::map<string, string> values;
+        for (const auto& entry : solution) {
+            values[GiNaC::ex_to<GiNaC::symbol>(entry.first).get_name()] = toString(entry.second);
+        }
+        texts.solutions.push_back(values);
     }
     return texts;
 }
 
-// the solution of 'equations' = 0 in 'unknowns' by linearSolve; every name is parsed as a parameter (a plain symbol)
-std::optional<std::map<string, ex>> solveEquations(const std::vector<string>& equations,
-                                                   const std::vector<string>& unknowns) {
+// stops at the time limit and lets python handle signals between two steps, so that its handlers (Ctrl-C, SIGALRM) can
+// end the computation with an exception; python runs them in the main thread only
+SolveControl solveControl(std::optional<double> timeLimit) {
+    return SolveControl(timeLimit, [] {
+        if (PyErr_CheckSignals() != 0) {
+            throw py::error_already_set();
+        }
+    });
+}
+
+// the solutions of 'equations' = 0 in 'unknowns' by solveSystem; every name is parsed as a parameter (a plain symbol)
+Solutions solveEquations(const std::vector<string>& equations, const std::vector<string>& unknowns,
+                         std::optional<double> timeLimit) {
+    SolveControl control = solveControl(timeLimit);
     std::map<string, ex> table;
-    // no GiNaC::lst here: its type info would be hidden in this module, and GiNaC recognises lists by dynamic_cast
     std::vector<ex> unknownSymbols;
     for (const auto& u : unknowns) {
-        ex symbol = Dist::parse(u, table, false);
-        if (!GiNaC::is_a<GiNaC::symbol>(symbol)) {
-            throw std::invalid_argument("unknown " + u + " is not a symbol");
-        }
-        unknownSymbols.push_back(symbol);
+        unknownSymbols.push_back(Dist::parse(u, table, false));  // solveSystem refuses it if it is not a symbol
     }
     std::vector<ex> parsed;
     for (const auto& e : equations) {
         parsed.push_back(Dist::parse(e, table, false));
     }
-    std::optional<GiNaC::exmap> solution = linearSolve(parsed, unknownSymbols);
-    if (!solution) {
-        return std::nullopt;
-    }
-    std::map<string, ex> values;
-    for (const auto& entry : *solution) {
-        values[GiNaC::ex_to<GiNaC::symbol>(entry.first).get_name()] = entry.second;
-    }
-    return values;
+    return solutionTexts(solveSystem(parsed, unknownSymbols, {}, control));
+}
+
+Solutions solveParameters(const Dist& dist, const std::vector<string>& unknowns, std::optional<double> timeLimit) {
+    return solutionTexts(dist.solveParameters(unknowns, solveControl(timeLimit)));
 }
 
 PYBIND11_MODULE(prodigy_ginac, m) {
@@ -187,6 +196,18 @@ PYBIND11_MODULE(prodigy_ginac, m) {
     });
     // registered after the translator above, so it is tried first
     py::register_exception<integration_error>(m, "IntegrationError", PyExc_NotImplementedError);
+
+    py::class_<Solutions>(m, "SystemSolutions",
+                          "the result of solve_system and solve_parameters. No solution: solutions == [] and complete; "
+                          "satisfied for all values of the unknowns: solutions == [{}] and complete; not complete: there "
+                          "may be further solutions, reason says why they were not found")
+            .def_readonly("solutions", &Solutions::solutions, "a list of dicts: unknown -> exact value")
+            .def_readonly("complete", &Solutions::complete, "whether these are all solutions")
+            .def_readonly("reason", &Solutions::reason, "why the result is not complete, else empty")
+            .def("__repr__", [](const Solutions& s) {
+                return "SystemSolutions(solutions=" + string(py::repr(py::cast(s.solutions))) + ", complete=" +
+                       (s.complete ? "True" : "False") + ", reason=" + string(py::repr(py::cast(s.reason))) + ")";
+            });
 
     py::class_<Dist>(m, "Dist")
             .def(py::init())
@@ -225,10 +246,9 @@ PYBIND11_MODULE(prodigy_ginac, m) {
                  py::arg("var"), py::arg("by"),
                  "the distribution whose gf is the gf with the variable or parameter 'var' replaced by the expression "
                  "'by' (e.g. subs(\"n\", \"n*x\")); names in 'by' that are not known are new variables")
-            .def("solve_parameters", [](const Dist& dist, const std::vector<string>& unknowns) {
-                    return solutionTexts(dist.solveParameters(unknowns)); }, py::arg("unknowns"),
-                 "values of the parameters 'unknowns' that make the gf zero as a function of the variables (see "
-                 "solve_parameters): a dict name -> value, None if there is none")
+            .def("solve_parameters", &solveParameters, py::arg("unknowns"), py::arg("time_limit") = py::none(),
+                 "values of the parameters 'unknowns' that make the gf zero as a function of the variables (see the "
+                 "function solve_parameters): SystemSolutions")
             .def("marginal", [](const Dist& dist, const string& x) {return dist.marginal(x);})
             .def("marginal", [](const Dist& dist, const std::vector<string>& vars) {return dist.marginal(vars);})
             .def("is_zero", &Dist::isZero)
@@ -345,24 +365,23 @@ PYBIND11_MODULE(prodigy_ginac, m) {
          "0 is 0 exactly, and it is analytic at the origin of the variables (all names not in 'params'), so it holds "
          "for every value of the parameters. Raises IntegrationError (a NotImplementedError) naming the integrand "
          "otherwise; never an approximate result")
-    .def("lsolve", [](const std::vector<string>& equations, const std::vector<string>& unknowns) {
-            return solutionTexts(solveEquations(equations, unknowns)); }, py::arg("equations"), py::arg("unknowns"),
-         "the solution of the linear system 'equations' (expressions meaning = 0) in 'unknowns' by GiNaC's lsolve, "
-         "every name parsed as a parameter: a dict unknown -> exact value if there is a solution, None if there is "
-         "none. Underdetermined: the free unknowns are left out and may occur in the values of the others. Other "
-         "names are generic symbolic coefficients (a solution must hold for all their values). Every solution is "
-         "checked by substitution. Raises NotImplementedError naming the equation if one is not linear in the "
-         "unknowns (checked before lsolve; nonlinear systems: prodigy-ginac-bindings#44), ValueError if an unknown "
+    .def("solve_system", &solveEquations, py::arg("equations"), py::arg("unknowns"), py::arg("time_limit") = py::none(),
+         "the real solutions of the polynomial system 'equations' (expressions meaning = 0, rational in the unknowns) in "
+         "'unknowns', every name parsed as a parameter: SystemSolutions. Exact: rational functions and at most one "
+         "square root that is not in the equations. Free unknowns are left out of a solution and may occur in the "
+         "values of the others. Other names are generic symbolic coefficients (a solution must hold for all their "
+         "values). A solution that makes a denominator of an equation identically zero is none. Every solution is "
+         "checked by substitution. 'time_limit' (seconds) ends the search with the solutions found so far; signals are "
+         "handled between two steps, so a handler's exception ends it, too; a single step is not interrupted. Raises "
+         "NotImplementedError naming the equation if an unknown is in a root or a function, ValueError if an unknown "
          "is not a symbol")
-    .def("solve_parameters", [](const Dist& dist, const std::vector<string>& unknowns) {
-            return solutionTexts(dist.solveParameters(unknowns)); }, py::arg("dist"), py::arg("unknowns"),
+    .def("solve_parameters", &solveParameters, py::arg("dist"), py::arg("unknowns"), py::arg("time_limit") = py::none(),
          "values of the parameters 'unknowns' of 'dist' that make its gf zero as a function of the variables: the "
-         "coefficient equations of the numerator of its normal form in the variables, solved by lsolve. A dict "
-         "name -> value (in the parameters only), None if there is none; underdetermined: the free unknowns are left "
-         "out. A solution that makes the denominator of the normal form identically zero is none (None). Proposals, "
-         "not proofs: a value may make the denominator zero for some values. Raises NotImplementedError if the gf is "
-         "not rational in the variables or the equations are not linear in the unknowns, ValueError if a name is a "
-         "variable")
+         "solutions (see solve_system) of the coefficient equations of the numerator of its normal form in the "
+         "variables; terms such as sqrt(1-x^2) or exp(x) count as further variables. Values are in the parameters "
+         "only. A solution that makes the denominator of the normal form identically zero is none. Proposals, not "
+         "proofs: a value may make the denominator zero for some values. Raises NotImplementedError if the gf is not "
+         "rational in the unknowns, ValueError if a name is a variable")
     .def("is_real_form", [](const Dist& dist) { return !Dist::hasComplexNumbers(dist.gf()); }, py::arg("dist"),
          "whether the gf of 'dist' contains no complex numbers")
     .def("is_real_form", [](const string& s, const std::vector<string>& params) {

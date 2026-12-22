@@ -1,5 +1,6 @@
 #include "Solve.h"
 
+#include <algorithm>
 #include <sstream>
 #include "Exceptions.h"
 
@@ -9,47 +10,795 @@ namespace prodigy {
 
     namespace {
 
+        // limits that keep a single step short; beyond them a case is reported as not solved
+        const size_t MAX_TERMS_TO_FACTOR = 60;
+        const size_t MAX_TERMS = 20000;
+        const size_t MAX_CASES = 10000;
+        const size_t MAX_ROOTS = 4;
+        const size_t MAX_REMAINDERS = 50;
+        const size_t MAX_REMAINDER_COST = 400;
+
         std::string text(const ex& e) {
             std::ostringstream s;
             s << e;
             return s.str();
         }
 
-        // the elements of 'l' as "{a, b}", element by element (see isPolynomialIn: printing a lst failed in the python
-        // module with std::bad_cast in the same situation)
-        std::string text(const lst& l) {
-            std::string res = "{";
-            for (auto it = l.begin(); it != l.end(); ++it) {
-                res += (it == l.begin() ? "" : ", ") + text(*it);
+        std::string text(const std::vector<ex>& list) {
+            std::string res;
+            for (const auto& e : list) {
+                res += (res.empty() ? "" : ", ") + text(e);
             }
-            return res + "}";
+            return res;
         }
 
-        // whether 'e' is a polynomial in every symbol of 'symbols', one symbol at a time: GiNaC's is_polynomial(lst)
-        // recognises the list by dynamic_cast, which failed in the python module on macOS while python/bindings.cpp
-        // (compiled with hidden visibility) instantiated lst; the list was then taken for one expression
-        bool isPolynomialIn(const ex& e, const lst& symbols) {
-            for (const auto& s : symbols) {
-                if (!e.is_polynomial(s)) {
+        std::string shortened(std::string s) {
+            return s.size() <= 200 ? s : s.substr(0, 200) + "...";
+        }
+
+        bool hasAny(const ex& e, const std::vector<ex>& symbols) {
+            return std::any_of(symbols.begin(), symbols.end(), [&e](const ex& s) { return e.has(s); });
+        }
+
+        bool hasComplexNumber(const ex& e) {
+            for (auto it = e.preorder_begin(); it != e.preorder_end(); ++it) {
+                if (is_a<numeric>(*it) && !ex_to<numeric>(*it).is_real()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        size_t terms(const ex& e) {
+            return is_a<add>(e) ? e.nops() : 1;
+        }
+
+        bool sameUpToSign(const ex& a, const ex& b) {
+            return a.is_equal(b) || a.is_equal((-b).expand());
+        }
+
+        // a square root in the computation: a symbol s with s^2 = square (rational, not a square)
+        struct Root {
+            ex s;
+            ex square;
+        };
+
+        // writes 'n' = outside^2 * rest with integers (rest squarefree unless it has a large square factor)
+        std::pair<numeric, numeric> splitSquare(const numeric& q) {
+            numeric outside = numeric(1) / q.denom();
+            numeric rest = abs(q.numer() * q.denom());
+            for (int k = 2; k <= 1000 && k * k <= rest; ++k) {
+                while (irem(rest, numeric(k * k)).is_zero()) {
+                    rest = iquo(rest, numeric(k * k));
+                    outside *= k;
+                }
+            }
+            numeric root = isqrt(rest);
+            if (root * root == rest) {
+                outside *= root;
+                rest = 1;
+            }
+            return {outside, q.is_negative() ? -rest : rest};
+        }
+
+        // writes the rational expression 'e' != 0 with rational coefficients as outside^2 * rest, rest a polynomial
+        // without square factors (up to large numbers): e is a square iff rest = 1
+        std::pair<ex, ex> splitSquare(const ex& e) {
+            ex nd = e.numer_denom();
+            ex outside = 1 / nd.op(1), rest = 1;
+            ex polynomial = (nd.op(0) * nd.op(1)).expand();
+            numeric number = ex_to<numeric>(polynomial.integer_content());
+            ex factors = sqrfree((polynomial / number).expand());
+            auto add = [&](const ex& f) {
+                if (is_a<numeric>(f)) {
+                    number *= ex_to<numeric>(f);
+                } else if (is_a<power>(f) && f.op(1).info(info_flags::posint)) {
+                    int n = ex_to<numeric>(f.op(1)).to_int();
+                    outside *= pow(f.op(0), n / 2);
+                    rest *= pow(f.op(0), n % 2);
+                } else {
+                    rest *= f;
+                }
+            };
+            if (is_a<mul>(factors)) {
+                for (const auto& f : factors) {
+                    add(f);
+                }
+            } else {
+                add(factors);
+            }
+            auto [numberOutside, numberRest] = splitSquare(number);
+            return {outside * numberOutside, (rest * numberRest).expand()};
+        }
+
+        // whether the square root of 'square' is not in the field generated by 'roots': then products of different
+        // roots are linearly independent, and an expression in them is zero iff all its coefficients are
+        bool isIndependentRoot(const ex& square, const std::vector<Root>& roots) {
+            for (size_t subset = 0; subset < (size_t(1) << roots.size()); ++subset) {
+                ex product = square;
+                for (size_t i = 0; i < roots.size(); ++i) {
+                    if (subset >> i & 1) {
+                        product *= roots[i].square;
+                    }
+                }
+                if (splitSquare(product).second.is_equal(1)) {
                     return false;
                 }
             }
             return true;
         }
 
-        // whether the expanded 'e' is a polynomial of total degree at most 1 in 'unknowns': each unknown u is scaled
-        // by a new symbol t (u -> t*u), the result must be a polynomial in t (and the unknowns) of degree <= 1
-        bool isLinear(const ex& e, const lst& unknowns) {
-            if (!isPolynomialIn(e, unknowns)) {
-                return false;
+        // the polynomial 'p' with s^2 replaced by its value for every root, so that the degree in s is at most 1
+        ex reduceRoots(ex p, const std::vector<Root>& roots) {
+            bool reduced = false;
+            for (const auto& root : roots) {
+                if (!p.has(root.s) || p.degree(root.s) <= 1) {
+                    continue;
+                }
+                ex sum = 0;
+                for (int k = p.ldegree(root.s); k <= p.degree(root.s); ++k) {
+                    sum += p.coeff(root.s, k) * pow(root.square, k / 2) * pow(root.s, k % 2);
+                }
+                p = sum.expand();
+                reduced = true;
             }
-            symbol t("t");
-            exmap scaled;
-            for (const auto& u : unknowns) {
-                scaled[u] = t * u;
-            }
-            return e.subs(scaled, subs_options::no_pattern).expand().degree(t) <= 1;
+            // the square may be a fraction; only whether p is zero matters
+            return reduced ? p.normal().numer().expand() : p;
         }
+
+        /*
+         * the terms of the equations that are not rational, replaced by symbols: sqrt(r) by a Root, any other term
+         * (exp(x), x^p, Pi) by a symbol without relations
+         */
+        class IrrationalTerms {
+        public:
+            explicit IrrationalTerms(const std::vector<ex>& unknowns) : _unknowns(unknowns) {}
+
+            // 'e' as a rational expression in symbols; throws not_implemented_error if a term contains an unknown
+            ex replace(const ex& e) {
+                if (is_a<numeric>(e)) {
+                    if (!ex_to<numeric>(e).is_crational()) {
+                        throw not_implemented_error("the number " + text(e) + " is not exact");
+                    }
+                    return e;
+                }
+                if (is_a<symbol>(e)) {
+                    return e;
+                }
+                if (is_a<add>(e) || is_a<mul>(e)) {
+                    bool sum = is_a<add>(e);
+                    exvector parts;
+                    for (const auto& part : e) {
+                        parts.push_back(replace(part));
+                    }
+                    return sum ? ex(add(parts)) : ex(mul(parts));
+                }
+                if (is_a<power>(e) && is_a<numeric>(e.op(1))) {
+                    const numeric n = ex_to<numeric>(e.op(1));
+                    if (n.is_integer()) {
+                        return pow(replace(e.op(0)), n);
+                    }
+                    if ((2 * n).is_integer() && !hasAny(e, _unknowns)) {
+                        ex base = replace(e.op(0));
+                        std::optional<ex> s = hasAny(base, symbols()) ? std::nullopt : rootOf(base, sqrt(e.op(0)));
+                        if (s) {
+                            return pow(base, n - numeric(1, 2)) * *s;
+                        }
+                    }
+                }
+                return other(e);
+            }
+
+            // the original terms for their symbols
+            ex restore(const ex& e) const {
+                return e.subs(_original, subs_options::no_pattern);
+            }
+
+            const std::vector<Root>& roots() const {
+                return _roots;
+            }
+
+            // the symbols and their terms
+            const exmap& original() const {
+                return _original;
+            }
+
+            // "" if no polynomial relation holds between the terms (except s^2 = square), else the terms
+            std::string dependent() const {
+                if (_others.empty() || (_others.size() == 1 && isTranscendental(_others[0].second))) {
+                    return "";
+                }
+                std::vector<ex> list;
+                for (const auto& entry : _original) {
+                    list.push_back(entry.second);
+                }
+                return shortened(text(list));
+            }
+
+        private:
+            std::vector<ex> _unknowns;
+            std::vector<Root> _roots;
+            std::vector<std::pair<ex, ex>> _others;  // symbol, term
+            exmap _original;
+
+            std::vector<ex> symbols() const {
+                std::vector<ex> res;
+                for (const auto& entry : _original) {
+                    res.push_back(entry.first);
+                }
+                return res;
+            }
+
+            std::optional<ex> rootOf(const ex& square, const ex& term) {
+                if (is_a<numeric>(square) && ex_to<numeric>(square).is_real()) {  // sqrt(8) = 2*sqrt(2)
+                    auto [outside, rest] = splitSquare(ex_to<numeric>(square));
+                    if (!outside.is_equal(1)) {
+                        std::optional<ex> s = rootOf(rest, sqrt(ex(rest)));
+                        return s ? std::optional<ex>(outside * *s) : std::nullopt;
+                    }
+                }
+                for (const auto& root : _roots) {
+                    if (root.square.is_equal(square)) {
+                        return root.s;
+                    }
+                }
+                if (_roots.size() == MAX_ROOTS || hasComplexNumber(square) || !isIndependentRoot(square, _roots)) {
+                    return std::nullopt;
+                }
+                symbol s;
+                _roots.push_back({s, square});
+                _original[s] = term;
+                return ex(s);
+            }
+
+            ex other(const ex& e) {
+                if (hasAny(e, _unknowns)) {
+                    throw not_implemented_error("the term " + shortened(text(e)) +
+                                                " is not rational in the unknowns " + text(_unknowns));
+                }
+                for (const auto& entry : _others) {
+                    if (entry.second.is_equal(e)) {
+                        return entry.first;
+                    }
+                }
+                symbol s;
+                _others.emplace_back(s, e);
+                _original[s] = e;
+                return s;
+            }
+
+            // exp and log of a rational expression are transcendental (GiNaC evaluates exp(0) and log(1))
+            static bool isTranscendental(const ex& e) {
+                return e.is_equal(Pi) || ((is_ex_the_function(e, exp) || is_ex_the_function(e, log)) &&
+                                          e.op(0).info(info_flags::rational_function));
+            }
+        };
+
+        /*
+         * solves a polynomial system by splitting it into cases. A case holds the equations still to be solved and the
+         * values found so far; each step solves for an unknown, or replaces an equation by its factors or by one of a
+         * lower degree, so every case ends. Equations are expanded polynomials, with roots reduced (degree <= 1).
+         */
+        class CaseSolver {
+        public:
+            CaseSolver(const std::vector<ex>& unknowns, const IrrationalTerms& irrational, const SolveControl& control)
+                    : _unknowns(unknowns), _irrational(irrational), _control(control) {}
+
+            // 'equations' and 'denominators' are rational expressions (IrrationalTerms::replace)
+            SystemSolutions solve(const std::vector<ex>& equations, const std::vector<ex>& denominators) {
+                try {
+                    Case all;
+                    all.roots = _irrational.roots();
+                    _complex = std::any_of(equations.begin(), equations.end(), hasComplexNumber) ||
+                               std::any_of(denominators.begin(), denominators.end(), hasComplexNumber);
+                    for (const auto& e : equations) {
+                        _control.step();
+                        ex nd = e.numer_denom();
+                        addNew(all.equations, polynomial(nd.op(0), all.roots));
+                        addNew(all.denominators, polynomial(nd.op(1), all.roots));
+                    }
+                    for (const auto& d : denominators) {
+                        ex p = polynomial(d, all.roots);
+                        if (p.is_zero()) {
+                            return _result;
+                        }
+                        addNew(all.denominators, p);
+                    }
+                    _equations = all.equations;
+                    _denominators = all.denominators;
+                    _cases.push_back(all);
+                    size_t count = 0;
+                    while (!_cases.empty()) {
+                        Case next = std::move(_cases.back());
+                        _cases.pop_back();
+                        if (++count > MAX_CASES) {
+                            notSolved("more than " + std::to_string(MAX_CASES) + " cases");
+                            break;
+                        }
+                        try {
+                            advance(next);
+                        } catch (const too_large& e) {
+                            notSolved(e.what());
+                        }
+                    }
+                } catch (const too_large& e) {
+                    notSolved(e.what());
+                } catch (const time_limit_reached& e) {
+                    notSolved(e.what());
+                }
+                return _result;
+            }
+
+        private:
+            struct Case {
+                std::vector<ex> equations;
+                exmap values;
+                std::vector<ex> nonZero;       // known not to be zero in this case
+                std::vector<ex> denominators;  // must not become identically zero
+                std::vector<Root> roots;       // those of the equations, then at most one of this case
+                size_t remainders = 0;         // the steps by pseudoRemainder, whose number is limited
+            };
+
+            class too_large : public std::length_error {
+            public:
+                using std::length_error::length_error;
+            };
+
+            const std::vector<ex>& _unknowns;
+            const IrrationalTerms& _irrational;
+            const SolveControl& _control;
+            bool _complex = false;  // complex numbers in the equations: no factorisation, no square roots
+            std::vector<ex> _equations, _denominators;
+            std::vector<Case> _cases;
+            SystemSolutions _result;
+
+            bool hasUnknown(const ex& e) const {
+                return hasAny(e, _unknowns);
+            }
+
+            // the numerator of 'e', reduced and without a numeric factor: zero iff e is zero
+            ex polynomial(const ex& e, const std::vector<Root>& roots) const {
+                _control.step();
+                ex p = reduceRoots(e.info(info_flags::rational_polynomial) ? e.expand() : e.normal().numer().expand(), roots);
+                if (terms(p) > MAX_TERMS) {
+                    throw too_large("an equation with more than " + std::to_string(MAX_TERMS) + " terms");
+                }
+                return p.is_zero() || _complex ? p : (p / p.integer_content()).expand();
+            }
+
+            static void addNew(std::vector<ex>& list, const ex& e) {
+                if (!e.is_zero() && std::none_of(list.begin(), list.end(),
+                                                 [&e](const ex& other) { return sameUpToSign(e, other); })) {
+                    list.push_back(e);
+                }
+            }
+
+            /*
+             * a case this method does not solve. This is the only place where cases are given up: a stronger method
+             * (e.g. a Groebner basis or algebraic numbers) would take over the case's open equations here.
+             */
+            void unsolvedCase(const Case& c) {
+                notSolved("no unknown can be isolated in " + shortened(text(restore(c.equations.front(), c))) + " = 0");
+            }
+
+            // 'e' with the terms its symbols stand for
+            ex restore(const ex& e, const Case& c) const {
+                exmap roots;
+                for (const auto& root : c.roots) {
+                    if (!_irrational.original().count(root.s)) {
+                        roots[root.s] = sqrt(root.square);
+                    }
+                }
+                return _irrational.restore(e.subs(roots, subs_options::no_pattern));
+            }
+
+            void notSolved(const std::string& reason) {
+                _result.complete = false;
+                if (_result.reason.find(reason) == std::string::npos && _result.reason.size() < 600) {
+                    _result.reason += (_result.reason.empty() ? "" : "; ") + reason;
+                }
+            }
+
+            // works on the case until it is solved, contradictory or not solvable here, or splits it into new ones
+            void advance(Case& c) {
+                while (true) {
+                    _control.step();
+                    if (std::any_of(c.equations.begin(), c.equations.end(),
+                                    [this](const ex& e) { return !hasUnknown(e); })) {
+                        return;  // a non-zero expression = 0
+                    }
+                    if (c.equations.empty()) {
+                        finish(c);
+                        return;
+                    }
+                    std::stable_sort(c.equations.begin(), c.equations.end(),
+                                     [](const ex& a, const ex& b) { return terms(a) < terms(b); });
+                    Step step = solveLinear(c);
+                    for (auto method : {&CaseSolver::splitFactors, &CaseSolver::splitLinear, &CaseSolver::commonDivisor,
+                                        &CaseSolver::solveQuadratic, &CaseSolver::pseudoRemainder}) {
+                        if (step != Step::NOTHING) {
+                            break;
+                        }
+                        step = (this->*method)(c);
+                    }
+                    if (step == Step::NOTHING) {
+                        unsolvedCase(c);
+                        return;
+                    }
+                    if (step == Step::ENDED) {
+                        return;
+                    }
+                }
+            }
+
+            enum class Step {
+                NOTHING,  // the method does not apply
+                CHANGED,  // the case is simpler
+                ENDED     // the case is contradictory or was split into new cases
+            };
+
+            // u = value in the whole case; false if the case is contradictory
+            bool substitute(Case& c, const ex& u, const ex& value) const {
+                exmap map{{u, value}};
+                std::vector<ex> equations;
+                for (const auto& e : c.equations) {
+                    ex p = e.has(u) ? polynomial(e.subs(map, subs_options::no_pattern), c.roots) : e;
+                    if (!p.is_zero() && !hasUnknown(p)) {
+                        return false;
+                    }
+                    addNew(equations, p);
+                }
+                c.equations = equations;
+                // before the values, which may have these in a denominator
+                for (auto* list : {&c.nonZero, &c.denominators}) {
+                    for (auto& e : *list) {
+                        if (e.has(u)) {
+                            e = polynomial(e.subs(map, subs_options::no_pattern), c.roots);
+                            if (e.is_zero()) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                for (auto& entry : c.values) {
+                    if (entry.second.has(u)) {
+                        _control.step();
+                        entry.second = entry.second.subs(map, subs_options::no_pattern).normal();
+                    }
+                }
+                c.values[u] = value;
+                return true;
+            }
+
+            // an unknown whose coefficient is free of unknowns
+            Step solveLinear(Case& c) const {
+                for (size_t i = 0; i < c.equations.size(); ++i) {
+                    const ex e = c.equations[i];
+                    for (const auto& u : _unknowns) {
+                        if (e.degree(u) == 1 && !hasUnknown(e.coeff(u, 1))) {
+                            c.equations.erase(c.equations.begin() + i);
+                            ex value = (-e.coeff(u, 0) / e.coeff(u, 1)).normal();
+                            return substitute(c, u, value) ? Step::CHANGED : Step::ENDED;
+                        }
+                    }
+                }
+                return Step::NOTHING;
+            }
+
+            // the different factors of 'e' that contain unknowns
+            std::vector<ex> factorsOf(const ex& e) const {
+                std::vector<ex> res;
+                if (_complex || terms(e) > MAX_TERMS_TO_FACTOR) {
+                    res.push_back(e);
+                    return res;
+                }
+                _control.step();
+                ex product = factor(e);
+                auto add = [&](const ex& f) {
+                    ex base = is_a<power>(f) ? f.op(0) : f;
+                    if (hasUnknown(base)) {
+                        addNew(res, base.expand());
+                    }
+                };
+                if (is_a<mul>(product)) {
+                    for (const auto& f : product) {
+                        add(f);
+                    }
+                } else {
+                    add(product);
+                }
+                return res;
+            }
+
+            static bool isNonZero(const Case& c, const ex& e) {
+                return std::any_of(c.nonZero.begin(), c.nonZero.end(),
+                                   [&e](const ex& other) { return sameUpToSign(e, other); });
+            }
+
+            // an equation that factors: one case per factor (that is not known to be non-zero)
+            Step splitFactors(Case& c) {
+                for (size_t i = 0; i < c.equations.size() && terms(c.equations[i]) <= MAX_TERMS_TO_FACTOR; ++i) {
+                    std::vector<ex> factors;
+                    for (const auto& f : factorsOf(c.equations[i])) {
+                        if (!isNonZero(c, f)) {
+                            factors.push_back(f);
+                        }
+                    }
+                    if (factors.empty()) {
+                        return Step::ENDED;
+                    }
+                    if (factors.size() == 1) {
+                        if (sameUpToSign(factors[0], c.equations[i])) {
+                            continue;
+                        }
+                        c.equations[i] = factors[0];
+                        return Step::CHANGED;
+                    }
+                    for (size_t k = factors.size(); k-- > 0;) {  // the last case added is the next one
+                        Case next = c;
+                        next.equations[i] = factors[k];
+                        next.nonZero.insert(next.nonZero.end(), factors.begin(), factors.begin() + k);
+                        _cases.push_back(next);
+                    }
+                    return Step::ENDED;
+                }
+                return Step::NOTHING;
+            }
+
+            // coeff*u + rest = 0 with unknowns in coeff: the cases coeff != 0 and coeff = rest = 0
+            Step splitLinear(Case& c) {
+                size_t best = 0, index = 0;
+                ex unknown;
+                for (size_t i = 0; i < c.equations.size(); ++i) {
+                    for (const auto& u : _unknowns) {
+                        if (c.equations[i].degree(u) == 1) {
+                            size_t cost = terms(c.equations[i].coeff(u, 1)) * terms(c.equations[i]);
+                            if (best == 0 || cost < best) {
+                                best = cost;
+                                index = i;
+                                unknown = u;
+                            }
+                        }
+                    }
+                }
+                if (best == 0) {
+                    return Step::NOTHING;
+                }
+                const ex coeff = c.equations[index].coeff(unknown, 1).expand();
+                const ex rest = c.equations[index].coeff(unknown, 0).expand();
+                c.equations.erase(c.equations.begin() + index);
+                if (!isNonZero(c, coeff)) {
+                    Case zero = c;
+                    addNew(zero.equations, coeff);
+                    addNew(zero.equations, rest);
+                    _cases.push_back(zero);
+                }
+                for (const auto& f : factorsOf(coeff)) {
+                    addNew(c.nonZero, f);
+                }
+                addNew(c.nonZero, coeff);
+                _control.step();
+                return substitute(c, unknown, (-rest / coeff).normal()) ? Step::CHANGED : Step::ENDED;
+            }
+
+            // several equations in one and the same unknown (and no roots, over which the gcd may be larger)
+            Step commonDivisor(Case& c) {
+                if (_complex) {
+                    return Step::NOTHING;
+                }
+                for (const auto& u : _unknowns) {
+                    std::vector<ex> univariate, others;
+                    for (const auto& e : c.equations) {
+                        bool only = e.has(u) && std::none_of(_unknowns.begin(), _unknowns.end(), [&](const ex& v) {
+                            return !v.is_equal(u) && e.has(v);
+                        }) && std::none_of(c.roots.begin(), c.roots.end(), [&e](const Root& r) { return e.has(r.s); });
+                        (only ? univariate : others).push_back(e);
+                    }
+                    if (univariate.size() < 2) {
+                        continue;
+                    }
+                    ex divisor = univariate[0];
+                    for (const auto& e : univariate) {
+                        _control.step();
+                        divisor = gcd(divisor, e);
+                    }
+                    if (!divisor.has(u)) {
+                        return Step::ENDED;
+                    }
+                    others.push_back(divisor.expand());
+                    c.equations = others;
+                    return Step::CHANGED;
+                }
+                return Step::NOTHING;
+            }
+
+            // a quadratic equation whose coefficients are free of unknowns: a case for each of the two real roots
+            Step solveQuadratic(Case& c) {
+                if (_complex) {
+                    return Step::NOTHING;
+                }
+                for (size_t i = 0; i < c.equations.size(); ++i) {
+                    const ex e = c.equations[i];
+                    for (const auto& u : _unknowns) {
+                        if (e.degree(u) != 2 || hasUnknown(e.coeff(u, 2)) || hasUnknown(e.coeff(u, 1)) ||
+                            hasUnknown(e.coeff(u, 0))) {
+                            continue;
+                        }
+                        const ex a = e.coeff(u, 2), b = e.coeff(u, 1);
+                        const ex discriminant = polynomialValue(b * b - 4 * a * e.coeff(u, 0), c.roots);
+                        if (std::any_of(c.roots.begin(), c.roots.end(),
+                                        [&](const Root& r) { return discriminant.has(r.s); })) {
+                            continue;  // a root of a root
+                        }
+                        ex root = 0;
+                        if (!discriminant.is_zero()) {
+                            _control.step();
+                            auto [outside, square] = splitSquare(discriminant);
+                            if (is_a<numeric>(square) && ex_to<numeric>(square).is_negative()) {
+                                return Step::ENDED;  // no real root
+                            }
+                            std::optional<ex> s = rootSymbol(c, square);
+                            if (!s) {
+                                continue;  // a second square root
+                            }
+                            root = outside * *s;
+                        }
+                        c.equations.erase(c.equations.begin() + i);
+                        for (const ex& r : root.is_zero() ? std::vector<ex>{ex(0)} : std::vector<ex>{-root, root}) {
+                            Case next = c;
+                            if (substitute(next, u, ((-b + r) / (2 * a)).normal())) {
+                                _cases.push_back(next);
+                            }
+                        }
+                        return Step::ENDED;
+                    }
+                }
+                return Step::NOTHING;
+            }
+
+            // 'e' (coefficients of an equation, so without denominators) with reduced roots, not scaled
+            static ex polynomialValue(const ex& e, const std::vector<Root>& roots) {
+                ex res = e.expand();
+                for (const auto& root : roots) {
+                    if (res.degree(root.s) == 2) {
+                        res = (res.coeff(root.s, 0) + res.coeff(root.s, 1) * root.s +
+                               res.coeff(root.s, 2) * root.square).normal();
+                        if (!res.denom().is_equal(1)) {
+                            return res;  // the caller refuses it if a root is left
+                        }
+                        res = res.expand();
+                    }
+                }
+                return res;
+            }
+
+            // the square root of 'square' (from splitSquare) as 1, as a known root or as the one new root of the case
+            std::optional<ex> rootSymbol(Case& c, const ex& square) const {
+                if (square.is_equal(1)) {
+                    return ex(1);
+                }
+                for (const auto& root : c.roots) {
+                    if (root.square.is_equal(square)) {
+                        return root.s;
+                    }
+                }
+                if (c.roots.size() > _irrational.roots().size() || !isIndependentRoot(square, c.roots)) {
+                    return std::nullopt;
+                }
+                symbol s;
+                c.roots.push_back({s, square});
+                return ex(s);
+            }
+
+            /*
+             * two equations nonlinear in the same unknown: the one of the higher degree is replaced by the remainder of
+             * its division by the other one, after splitting off the case that the leading coefficient vanishes
+             */
+            Step pseudoRemainder(Case& c) {
+                size_t best = 0, dividend = 0, divisor = 0;
+                ex unknown;
+                for (const auto& u : _unknowns) {
+                    for (size_t i = 0; i < c.equations.size(); ++i) {
+                        for (size_t j = 0; j < c.equations.size(); ++j) {
+                            int degree = c.equations[j].degree(u);
+                            if (i == j || degree < 1 || c.equations[i].degree(u) < degree) {
+                                continue;
+                            }
+                            size_t cost = terms(c.equations[i]) + 2 * terms(c.equations[j]) +
+                                          (hasUnknown(c.equations[j].coeff(u, degree)) ? 20 : 0);
+                            if (best == 0 || cost < best) {
+                                best = cost;
+                                unknown = u;
+                                dividend = i;
+                                divisor = j;
+                            }
+                        }
+                    }
+                }
+                if (best == 0 || best > MAX_REMAINDER_COST || c.remainders++ == MAX_REMAINDERS) {
+                    return Step::NOTHING;
+                }
+                const ex p = c.equations[dividend], q = c.equations[divisor];
+                const int degree = q.degree(unknown);
+                const ex leading = q.coeff(unknown, degree).expand();
+                if (hasUnknown(leading) && !isNonZero(c, leading)) {
+                    Case zero = c;
+                    zero.equations.erase(zero.equations.begin() + divisor);
+                    addNew(zero.equations, (q - leading * pow(unknown, degree)).expand());
+                    addNew(zero.equations, leading);
+                    _cases.push_back(zero);
+                    c.nonZero.push_back(leading);
+                }
+                ex remainder = p;  // one degree at a time (GiNaC's prem is one long step)
+                while (!remainder.is_zero() && remainder.degree(unknown) >= degree) {
+                    int d = remainder.degree(unknown);
+                    remainder = polynomial(leading * remainder -
+                                           remainder.coeff(unknown, d) * pow(unknown, d - degree) * q, c.roots);
+                }
+                c.equations.erase(c.equations.begin() + dividend);
+                addNew(c.equations, remainder);
+                return Step::CHANGED;
+            }
+
+            // 'value' without roots in its denominator
+            ex tidy(ex value, const std::vector<Root>& roots) const {
+                for (const auto& root : roots) {
+                    if (!value.has(root.s)) {
+                        continue;
+                    }
+                    _control.step();
+                    ex nd = value.numer_denom();
+                    // s^2 = square also in products of two reduced factors
+                    auto reduced = [&root](const ex& e) {
+                        ex p = e.expand(), res = 0;
+                        for (int k = 0; k <= p.degree(root.s); ++k) {
+                            res += p.coeff(root.s, k) * pow(root.square, k / 2) * pow(root.s, k % 2);
+                        }
+                        return res.expand();
+                    };
+                    ex numerator = reduced(nd.op(0)), denominator = reduced(nd.op(1));
+                    if (denominator.has(root.s)) {
+                        ex conjugate = denominator.subs(root.s == -root.s, subs_options::no_pattern);
+                        numerator = reduced(numerator * conjugate);
+                        denominator = reduced(denominator * conjugate);
+                    }
+                    value = (numerator.coeff(root.s, 0) / denominator).normal() +
+                            (numerator.coeff(root.s, 1) / denominator).normal() * root.s;
+                }
+                return value;
+            }
+
+            // checks the values of a solved case against the original system and adds them to the result
+            void finish(const Case& c) {
+                exmap values;
+                for (const auto& entry : c.values) {
+                    values[entry.first] = tidy(entry.second, c.roots);
+                }
+                for (const auto& d : _denominators) {
+                    if (polynomial(d.subs(values, subs_options::no_pattern), c.roots).is_zero()) {
+                        return;
+                    }
+                }
+                for (const auto& e : _equations) {
+                    if (!polynomial(e.subs(values, subs_options::no_pattern), c.roots).is_zero()) {
+                        notSolved("a solution failed the check on " + shortened(text(restore(e, c))) + " = 0");
+                        return;
+                    }
+                }
+                for (auto& entry : values) {
+                    entry.second = restore(entry.second, c);
+                }
+                for (const auto& other : _result.solutions) {
+                    if (other.size() == values.size() &&
+                        std::equal(other.begin(), other.end(), values.begin(), [](const auto& a, const auto& b) {
+                            return a.first.is_equal(b.first) && a.second.is_equal(b.second);
+                        })) {
+                        return;
+                    }
+                }
+                _result.solutions.push_back(values);
+            }
+        };
 
         void collectCoefficients(const ex& p, const std::vector<ex>& variables, size_t i, std::vector<ex>& out) {
             if (p.is_zero()) {
@@ -67,82 +816,76 @@ namespace prodigy {
 
     }
 
-    std::optional<exmap> linearSolve(const std::vector<ex>& equations, const std::vector<ex>& unknownSymbols,
-                                     const std::vector<ex>& denominators) {
-        lst unknowns;
-        for (const auto& u : unknownSymbols) {
+    SolveControl::SolveControl(std::optional<double> timeLimit, std::function<void()> onStep)
+            : _timeLimit(timeLimit), _onStep(std::move(onStep)), _start(std::chrono::steady_clock::now()) {
+        if (_timeLimit && !(*_timeLimit >= 0)) {
+            throw std::invalid_argument("the time limit must be a non-negative number of seconds");
+        }
+    }
+
+    void SolveControl::step() const {
+        if (_onStep) {
+            _onStep();
+        }
+        if (_timeLimit && std::chrono::duration<double>(std::chrono::steady_clock::now() - _start).count() >= *_timeLimit) {
+            throw time_limit_reached();
+        }
+    }
+
+    SystemSolutions solveSystem(const std::vector<ex>& equations, const std::vector<ex>& unknowns,
+                                const std::vector<ex>& denominators, const SolveControl& control) {
+        for (const auto& u : unknowns) {
             if (!is_a<symbol>(u)) {
                 throw std::invalid_argument("unknown " + text(u) + " is not a symbol");
             }
-            unknowns.append(u);
         }
-        lst system;
-        for (const auto& equation : equations) {
-            ex e = equation.expand();
-            if (!isLinear(e, unknowns)) {
-                throw not_implemented_error("the equation " + text(equation) + " = 0 is not linear in the unknowns " +
-                                            text(unknowns) + "; nonlinear systems are not solved "
-                                            "(prodigy-ginac-bindings#44)");
-            }
-            if (!e.normal().is_zero()) {
-                system.append(e == 0);
+        IrrationalTerms irrational(unknowns);
+        std::vector<ex> rational, rationalDenominators;
+        for (const auto& e : equations) {
+            try {
+                rational.push_back(irrational.replace(e));
+            } catch (const not_implemented_error& error) {
+                throw not_implemented_error("the equation " + shortened(text(e)) + " = 0 is not solved: " + error.what());
             }
         }
-        exmap solution;
-        if (system.nops() == 0) {
-            return solution;  // every equation is 0: all unknowns are free
+        std::string dependent = irrational.dependent();
+        for (const auto& d : denominators) {
+            rationalDenominators.push_back(irrational.replace(d));
         }
-        if (unknowns.nops() == 0) {
-            return std::nullopt;  // a non-zero equation without unknowns
+        SystemSolutions result = CaseSolver(unknowns, irrational, control).solve(rational, rationalDenominators);
+        bool satisfied = result.solutions.size() == 1 && result.solutions[0].empty();
+        if (!dependent.empty() && !satisfied) {
+            result.complete = false;
+            result.reason += (result.reason.empty() ? "" : "; ") + ("the terms " + dependent) +
+                             " may depend on each other";
         }
-        // GiNaC returns an empty list if the system has no solution, u == u for every free unknown
-        ex solved = lsolve(system, unknowns);
-        if (solved.nops() == 0) {
-            return std::nullopt;
-        }
-        exmap all;
-        for (const auto& relation : solved) {
-            all[relation.op(0)] = relation.op(1).normal();
-            if (!relation.op(1).is_equal(relation.op(0))) {
-                solution[relation.op(0)] = all[relation.op(0)];
-            }
-        }
-        for (const auto& equation : system) {
-            if (!equation.op(0).subs(all, subs_options::no_pattern).normal().is_zero()) {
-                throw not_implemented_error("lsolve's solution " + text(ex_to<lst>(solved)) +
-                                            " fails the check on the equation " + text(equation.op(0)) + " = 0");
-            }
-        }
-        // no proposal that makes a denominator identically zero (for all values of the free unknowns and the other
-        // symbols); the equations' own denominators are free of the unknowns (linearity), checked all the same
-        std::vector<ex> allDenominators(denominators);
-        for (const auto& equation : equations) {
-            allDenominators.push_back(equation.normal().denom());
-        }
-        for (const auto& denominator : allDenominators) {
-            if (denominator.subs(all, subs_options::no_pattern).normal().is_zero()) {
-                return std::nullopt;
-            }
-        }
-        return solution;
+        return result;
     }
 
-    std::vector<ex> coefficientEquations(const ex& e, const exset& variables) {
-        ex numerator = e.normal().numer().expand();
-        lst variableList;
-        std::vector<ex> variableVector;
-        for (const auto& x : variables) {
-            variableList.append(x);
-            variableVector.push_back(x);
+    CoefficientEquations coefficientEquations(const ex& e, const exset& variables, const std::vector<ex>& unknowns) {
+        IrrationalTerms irrational(unknowns);
+        ex rational;
+        try {
+            rational = irrational.replace(e);
+        } catch (const not_implemented_error& error) {
+            throw not_implemented_error("the coefficient equations of " + shortened(text(e)) + " are not computed: " +
+                                        error.what());
         }
-        if (!isPolynomialIn(numerator, variableList)) {
-            throw not_implemented_error("the coefficient equations of " + text(e) + " in the variables " +
-                                        text(variableList) + " are not computed: the numerator " + text(numerator) +
-                                        " is not a polynomial in the variables");
+        ex nd = rational.numer_denom();
+        std::vector<ex> all(variables.begin(), variables.end());
+        for (const auto& entry : irrational.original()) {
+            if (hasAny(entry.second, std::vector<ex>(variables.begin(), variables.end()))) {
+                all.push_back(entry.first);
+            }
         }
-        std::vector<ex> equations;
-        collectCoefficients(numerator, variableVector, 0, equations);
-        return equations;
+        CoefficientEquations res;
+        collectCoefficients(reduceRoots(nd.op(0).expand(), irrational.roots()), all, 0, res.equations);
+        for (auto& equation : res.equations) {
+            equation = irrational.restore(equation);
+        }
+        res.denominator = irrational.restore(nd.op(1));
+        res.dependent = res.equations.empty() ? "" : irrational.dependent();
+        return res;
     }
 
 }
