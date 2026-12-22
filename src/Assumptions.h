@@ -7,6 +7,7 @@
 namespace prodigy {
     class Assumption {
         public:
+        virtual ~Assumption() = default;
         virtual bool implies(std::shared_ptr<Assumption>) = 0;
     };
 
