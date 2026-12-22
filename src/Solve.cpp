@@ -534,6 +534,10 @@ namespace prodigy {
                         c.equations[i] = factors[0];
                         return Step::CHANGED;
                     }
+                    // short factors first: GiNaC's order differs between runs, a time limit should not hide simple
+                    // solutions, and the later cases exclude the earlier factors
+                    std::stable_sort(factors.begin(), factors.end(),
+                                     [](const ex& a, const ex& b) { return terms(a) < terms(b); });
                     for (size_t k = factors.size(); k-- > 0;) {  // the last case added is the next one
                         Case next = c;
                         next.equations[i] = factors[k];

@@ -330,9 +330,9 @@ def test_time_limit():
     result = pg.solve_system(equations, unknowns, time_limit=0.3)
     assert time.monotonic() - start < 5
     assert not result.complete and "time limit reached" in result.reason
-    # the solutions found before are kept: the factor z - 1 first
+    # the solutions found before are kept: short factors such as z - 1 are taken first
     result = pg.solve_system([f"(z - 1)*({e})" for e in equations], ["z"] + unknowns, time_limit=0.3)
-    assert {"z": "1"} in result.solutions and not result.complete
+    assert result.solutions == [{"z": "1"}] and not result.complete
     assert pg.solve_system(["a - 1"], ["a"], time_limit=60).solutions == [{"a": "1"}]
     result = pg.Dist("a*x - x", ["a"]).solve_parameters(["a"], time_limit=0)
     assert result.solutions == [] and not result.complete
