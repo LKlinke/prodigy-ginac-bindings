@@ -1,3 +1,10 @@
+// First of all includes: pybind11 compiles this module with hidden visibility. GiNaC recognises its types by
+// dynamic_cast, so the type infos of its templates (e.g. GiNaC::lst) must stay visible here to be the same ones as in
+// GiNaC; on macOS hidden ones are different, and a lst made here would not be recognised (python/test_type_info.py).
+#pragma GCC visibility push(default)
+#include <ginac/ginac.h>
+#pragma GCC visibility pop
+
 #include <pybind11/pybind11.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h> // for STL containers
@@ -385,6 +392,15 @@ PYBIND11_MODULE(prodigy_ginac, m) {
             GiNaC::Digits = digits;
             ex value = exact.evalf();
             return py::make_tuple(toString(exact), toString(value.real_part()), toString(value.imag_part()));
+         })
+    // for tests only: a GiNaC::lst made in this module must be recognised as a list inside GiNaC (see the includes)
+    .def("_is_polynomial_in", [](const string& s, const std::vector<string>& names) {
+            std::map<string, ex> table;
+            GiNaC::lst symbols;
+            for (const auto& name : names) {
+                symbols.append(Dist::parse(name, table));
+            }
+            return Dist::parse(s, table).is_polynomial(symbols);
          })
     // for tests only: floats do not come out of the parser, since it reads decimals exactly
     .def("_expression_tree_evalf", [](const string& s) { return expressionTree(parseExpression(s, {}).evalf()); });
