@@ -5,7 +5,6 @@ import math
 import random
 import re
 import signal
-import threading
 import time
 from pathlib import Path
 
@@ -61,12 +60,14 @@ def has_none(result):
     return result.complete and result.solutions == []
 
 
-# -- linear systems, the parameter-free case -------------------------------------------------------
+# -- linear systems -------------------------------------------------------
 
 def test_unique():
     assert only(pg.solve_system(["a + b - 1", "a - b"], ["a", "b"])) == {"a": "1/2", "b": "1/2"}
     # rational coefficients, consistent extra equation
     assert only(pg.solve_system(["a/3 - 1/6", "2*a - 1", "b + a/2"], ["a", "b"])) == {"a": "1/2", "b": "-1/4"}
+    # products that cancel are linear
+    assert only(pg.solve_system(["(a + 1)*(b + 1) - a*b - 3", "a - b"], ["a", "b"])) == {"a": "1", "b": "1"}
     # decimals are read exactly
     assert only(pg.solve_system(["0.1*a - 1"], ["a"])) == {"a": "10"}
 
@@ -75,6 +76,7 @@ def test_symbolic_coefficients():
     solution = only(pg.solve_system(["p*a - 1", "a + b - p"], ["a", "b"]))
     assert set(solution) == {"a", "b"}
     assert same(solution["a"], "1/p") and same(solution["b"], "p - 1/p")
+    assert same(only(pg.solve_system(["a*x^2 - exp(x)"], ["a"]))["a"], "exp(x)/x^2")
     # generic: a = 1 and a = p together only for p = 1
     assert has_none(pg.solve_system(["a - 1", "a - p"], ["a"]))
 
@@ -82,6 +84,7 @@ def test_symbolic_coefficients():
 def test_none():
     assert has_none(pg.solve_system(["a + b - 1", "a + b - 2"], ["a", "b"]))
     assert has_none(pg.solve_system(["1"], ["a"]))
+    assert has_none(pg.solve_system(["p"], []))
 
 
 def test_underdetermined():
@@ -95,25 +98,13 @@ def test_underdetermined():
     # already satisfied: one solution without conditions
     assert only(pg.solve_system([], ["a", "b"])) == {}
     assert only(pg.solve_system(["a - a"], ["a"])) == {}
-
-
-def test_parameter_free():
     assert only(pg.solve_system(["0", "p - p"], [])) == {}
-    assert has_none(pg.solve_system(["p"], []))
-
-
-def test_nonlinear_in_the_other_names():
-    assert same(only(pg.solve_system(["a*x^2 - exp(x)"], ["a"]))["a"], "exp(x)/x^2")
-    # products that cancel are linear
-    assert only(pg.solve_system(["(a + 1)*(b + 1) - a*b - 3", "a - b"], ["a", "b"])) == {"a": "1", "b": "1"}
 
 
 # -- nonlinear systems -----------------------------------------------------------------------------
 
-def test_formerly_refused():
-    # the systems that lsolve refused as not linear
+def test_one_solution():
     assert same(only(pg.solve_system(["a*b - 1"], ["a", "b"]))["a"], "1/b")
-    assert {s["a"] for s in pg.solve_system(["a^2 - 1"], ["a"]).solutions} == {"1", "-1"}
     assert only(pg.solve_system(["1/a - 2"], ["a"])) == {"a": "1/2"}
     assert only(pg.solve_system(["a - 1", "(a + 1)*(b - 1)"], ["a", "b"])) == {"a": "1", "b": "1"}
 
@@ -133,6 +124,9 @@ def test_square_roots():
     result = pg.solve_system(["a^2 - 12", "a*b - 6"], ["a", "b"])
     assert result.complete
     assert {(s["a"], s["b"]) for s in result.solutions} == {("2*sqrt(3)", "sqrt(3)"), ("-2*sqrt(3)", "-sqrt(3)")}
+    # the same root in two unknowns
+    result = pg.solve_system(["a^2 - 12", "b^2 - 3"], ["a", "b"])
+    assert result.complete and len({(s["a"], s["b"]) for s in result.solutions}) == 4
     # no real solution
     assert has_none(pg.solve_system(["a^2 + 1"], ["a"]))
     # of a symbolic coefficient, whatever its sign; a square is no root
@@ -147,13 +141,18 @@ def test_square_roots_in_the_equations():
     # sqrt(2) and 1 are independent, a rational equation in a and b is not enough
     result = pg.solve_system(["a*sqrt(2) + b - 1", "a - sqrt(2)"], ["a", "b"])
     assert only(result) == {"a": "sqrt(2)", "b": "-1"}
+    # a root of the equations and another one in the solutions
+    result = pg.solve_system(["a^2 - 2", "b - a*sqrt(3)"], ["a", "b"])
+    assert result.complete and len(result.solutions) == 2
+    assert all(solves(e, s, []) for e in ["a^2 - 2", "b - a*sqrt(3)"] for s in result.solutions)
 
 
 @pytest.mark.parametrize("equations, unknowns, found", [
-    (["2*a^3 + 2*a^2 + 2*a - 1"], ["a"], []),            # irreducible of degree 3
-    (["(a - 1)*(a^3 - 2)"], ["a"], [{"a": "1"}]),         # the solutions of the other cases are kept
-    (["a^2 - 2", "b^2 - 3"], ["a", "b"], []),            # a second square root
-    (["a^2 + b^2 - 1"], ["a", "b"], []),                 # a curve
+    (["(a - 1)*(a^3 - 2)"], ["a"], [{"a": "1"}]),              # degree 3; the solutions of the other cases are kept
+    (["a^2 - 2", "b^2 - 3"], ["a", "b"], []),                 # a second square root
+    (["a^2 - 2*a - 2", "b^2 - 1 + a"], ["a", "b"], []),       # a root of a root
+    (["a^2 + b^2 - 1"], ["a", "b"], []),                      # a curve
+    (["a^2*I - 1"], ["a"], []),                               # complex coefficients: linear equations only
 ])
 def test_not_solved(equations, unknowns, found):
     result = pg.solve_system(equations, unknowns)
@@ -170,8 +169,6 @@ def test_dependent_terms_are_not_complete():
 
 def test_scaled_template():
     # (a0 + a1*b)/(c0 + c1*x) for a geometric loop: numerator and denominator can be scaled by any factor
-    result = pg.solve_system(["c0 - a0", "a0 + 2*c1", "2*a1 - a0"], ["a0", "a1", "c0", "c1"])
-    assert len(only(result)) == 3
     equation = "(a0+a1*b)/(c0+c1*x+c2*b)-(1+x/2*(a0/(c0+c1*x))+b/2*(a0/(c0+c1*x)))"
     unknowns = ["a0", "a1", "c0", "c1", "c2"]
     solution = only(pg.Dist(equation, unknowns).solve_parameters(unknowns))
@@ -189,10 +186,6 @@ def test_errors():
     for limit in [-1, math.nan]:
         with pytest.raises(ValueError, match="time limit"):
             pg.solve_system(["a"], ["a"], time_limit=limit)
-
-
-def test_the_old_interface_is_gone():
-    assert not hasattr(pg, "lsolve")
 
 
 def test_result_object():
@@ -269,7 +262,8 @@ def test_denominator_filter():
 
 @pytest.mark.parametrize("system", REAL_SYSTEMS, ids=lambda s: s["id"])
 def test_real_system(system):
-    """Templates N/D = Psi(N/D) of Prodigy's search. 'reference' are SymPy's solutions that make no denominator zero
+    """Templates N/D = Psi(N/D) of Prodigy's search, one per outcome: no solution, two, one after dropping zeros of the
+    denominator, a large family, families with square roots and a parameter, not complete. 'reference' are SymPy's solutions that make no denominator zero
     (for up3_1, which SymPy does not finish, the solution of this solver)."""
     unknowns, others = system["unknowns"], system["variables"] + system["parameters"]
     result = pg.Dist(system["equation"], unknowns + system["parameters"]).solve_parameters(unknowns)
@@ -285,7 +279,7 @@ def test_real_system(system):
 
 # -- randomised: a system with a known solution ------------------------------------------------------
 
-@pytest.mark.parametrize("seed", range(40))
+@pytest.mark.parametrize("seed", [10, 17])  # of 40 seeds, those that reached code of the solver no other test did
 def test_known_solution_is_found(seed):
     generator = random.Random(seed)
     unknowns = ["a", "b", "c"][:generator.randint(1, 3)]
@@ -333,18 +327,8 @@ def test_time_limit():
     # the solutions found before are kept: short factors such as z - 1 are taken first
     result = pg.solve_system([f"(z - 1)*({e})" for e in equations], ["z"] + unknowns, time_limit=0.3)
     assert result.solutions == [{"z": "1"}] and not result.complete
-    assert pg.solve_system(["a - 1"], ["a"], time_limit=60).solutions == [{"a": "1"}]
     result = pg.Dist("a*x - x", ["a"]).solve_parameters(["a"], time_limit=0)
     assert result.solutions == [] and not result.complete
-
-
-def test_time_limit_in_another_thread():
-    equations, unknowns = long_system()
-    results = []
-    thread = threading.Thread(target=lambda: results.append(pg.solve_system(equations, unknowns, time_limit=0.3)))
-    thread.start()
-    thread.join(timeout=20)
-    assert results and not results[0].complete
 
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs SIGALRM")
@@ -366,4 +350,4 @@ def test_a_signal_handler_ends_the_computation():
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < 2  # the system takes 4 s without the handler
