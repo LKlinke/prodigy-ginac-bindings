@@ -12,6 +12,7 @@ def test_sums_and_linear_combinations():
     assert dist.E("x/2 + 1/3*y + 7") == "91/12"
     assert dist.E("0.5*x + y") == "3/4"
     assert dist.E("5") == "5"
+    assert dist.E("x - x") == "0"
 
 
 def test_dependent_variables():
@@ -20,6 +21,7 @@ def test_dependent_variables():
     assert dist.E("x + y") == "3/2"
     assert dist.E("x*y") == "1"
     assert dist.E("(x - y)^2") == "1/2"
+    assert dist.E("x^2*y - 3*x + 1") == "1/4"
 
 
 def test_infinite_support():
@@ -28,11 +30,20 @@ def test_infinite_support():
     assert dist.E("x + y") == "3"
     assert dist.E("3*x - y/2") == "2"
     assert dist.E("(x + y)^2") == "17"
+    # a third variable z does not matter
+    assert (dist * pg.Dist("1/2 + z/2")).E("x + y") == "3"
 
 
 def test_parameters():
     # x ~ geometric(p): E[x] = (1-p)/p
     dist = pg.geometric("x", "p") * pg.Dist("1/2 + y/2")
+    assert pg.Dist(dist.E("p + 1"), "p") == pg.Dist("p + 1", "p")
+    with pytest.raises(NotImplementedError, match="polynomial"):
+        dist.E("x^p")
+    with pytest.raises(ValueError, match="neither a variable nor a parameter"):
+        dist.E("p*x + z")
+    with pytest.raises(ValueError, match="considered a parameter"):
+        dist.E("p")
     assert pg.Dist(dist.E("x + y"), "p") == pg.Dist("(1-p)/p + 1/2", "p")
     assert pg.Dist(dist.E("p*x + 2*y"), "p") == pg.Dist("2-p", "p")
 

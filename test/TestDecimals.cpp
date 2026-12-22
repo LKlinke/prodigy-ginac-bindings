@@ -7,13 +7,6 @@
 using namespace prodigy;
 using Fac = DistributionFactory;
 
-TEST(Decimals, issue9Examples) {
-    ASSERT_FALSE(Dist("1.00000000000000000001*x") == Dist("x"));
-    ASSERT_FALSE(Dist("(1e20+1)*x") == Dist("1e20*x"));
-    ASSERT_TRUE(Dist("(1e20+1)*x") == Dist("100000000000000000001*x"));
-    ASSERT_EQ((Dist("(1e20+1)*x") - Dist("1e20*x")).isZero(), troolean::FALSE);
-}
-
 TEST(Decimals, exactValues) {
     ASSERT_EQ(Dist("0.1*x"), Dist("1/10*x"));
     ASSERT_EQ(Dist(".5*x"), Dist("1/2*x"));

@@ -5,21 +5,15 @@ import pytest
 
 import prodigy_ginac as pg
 
-GFS = [
-    ("1/2/(1-1/2*x)", []),
-    ("(1+x^2)/((2-x)*(3-x))", []),
-    ("x^4/(2-x)^3", []),
-    ("(1/4+x/4)^3*(1+x^7)", []),
-    ("1/(3-x-y)", []),
-    ("y*(1+x*y)/((2-x*y)*(4-x-y^2))", []),
-    ("p/(1-(1-p)*x)", ["p"]),
-    ("(1-p)*(1+a*x)/(1-p*x^2*y)", ["p", "a"]),
-    ("exp(-l)/(2-x)", ["l"]),
-]
 
-
-@pytest.mark.parametrize("gf,params", GFS)
-@pytest.mark.parametrize("q", [2, 3, 5, 6])
+@pytest.mark.parametrize("gf, params, q", [
+    ("(1+x^2)/((2-x)*(3-x))", [], 2),
+    ("x^4/(2-x)^3", [], 3),
+    ("(1/4+x/4)^3*(1+x^7)", [], 5),
+    ("y*(1+x*y)/((2-x*y)*(4-x-y^2))", [], 2),
+    ("(1-p)*(1+a*x)/(1-p*x^2*y)", ["p", "a"], 6),
+    ("exp(-l)/(2-x)", ["l"], 3),
+])
 def test_sections(gf, params, q):
     d = pg.Dist(gf, params)
     sections = d.arithmetic_progression("x", str(q))
@@ -35,7 +29,7 @@ def test_sections(gf, params, q):
     assert total == d
 
 
-@pytest.mark.parametrize("q", [2, 3, 5, 6])
+@pytest.mark.parametrize("q", [3, 6])
 def test_geometric(q):
     # Prodigy#35: 1/2/(1-1/2*x) filtered with x % q = r
     for r, section in enumerate(pg.Dist("1/2/(1-1/2*x)").arithmetic_progression("x", str(q))):

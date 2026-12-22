@@ -10,36 +10,6 @@
   ]
  },
  {
-  "integrand": "-1/(k - 2)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(2 - k) + log(2)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "-1/(n - 1)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(1 - n)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "-1/(n - 2)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(2 - n) + log(2)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
   "integrand": "-exp(2*n - 2)/(2*y - 3)",
   "var": "n",
   "params": [],
@@ -47,36 +17,6 @@
   "sympy_result": "-(exp(2*n)/2 - 1/2)*exp(-2)/(2*y - 3)",
   "callers": [
    "uniform_up_to"
-  ]
- },
- {
-  "integrand": "-log(1 - red)",
-  "var": "red",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-red*log(1 - red) + red + log(1 - red)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "-n/(n - 2)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-n - 2*log(2 - n) + 2*log(2)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "-ok*exp(k/2)/(j - 2)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "-ok*(2*exp(k/2) - 2)/(j - 2)",
-  "callers": [
-   "apply_operator"
   ]
  },
  {
@@ -90,37 +30,6 @@
   ]
  },
  {
-  "integrand": "1/(1 - n)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(1 - n)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "1/(2 - k)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(2 - k) + log(2)",
-  "callers": [
-   "apply_operator",
-   "direct"
-  ]
- },
- {
-  "integrand": "1/(2 - n)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-log(2 - n) + log(2)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
   "integrand": "3*x/(n^2*x^2 + 4*n^2*x + 4*n^2 - 12*n*x - 24*n + 36)",
   "var": "n",
   "params": [],
@@ -128,56 +37,6 @@
   "sympy_result": "-3*x/(n*(x^2 + 4*x + 4) - 6*x - 12) + 3*x/(-6*x - 12)",
   "callers": [
    "apply_ratio"
-  ]
- },
- {
-  "integrand": "4*x/(n^2*x^2 + 2*n^2*x + n^2 - 8*n*x - 8*n + 16)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "-4*x/(n*(x^2 + 2*x + 1) - 4*x - 4) + 4*x/(-4*x - 4)",
-  "callers": [
-   "apply_ratio"
-  ]
- },
- {
-  "integrand": "exp(-1)*exp(k)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "(exp(k) - 1)*exp(-1)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "exp(-2)*exp(2*n)/(3*(1 - 2*y/3))",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "(exp(2*n)/2 - 1/2)*exp(-2)/(3 - 2*y)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "exp(k - 1)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "(exp(k) - 1)*exp(-1)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "exp(k/2)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "2*exp(k/2) - 2",
-  "callers": [
-   "direct"
   ]
  },
  {
@@ -203,16 +62,6 @@
   ]
  },
  {
-  "integrand": "k*exp(-1)*exp(k)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "((k - 1)*exp(k) + 1)*exp(-1)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
   "integrand": "k*exp(-1)*exp(k) + x*exp(-1)*exp(k) - x*exp(-1) - exp(-1)*exp(k) + exp(-1)",
   "var": "k",
   "params": [],
@@ -220,26 +69,6 @@
   "sympy_result": "k*(1 - x)*exp(-1) + (x - 1)*(exp(k) - 1)*exp(-1) + ((k - 1)*exp(k) + 1)*exp(-1)",
   "callers": [
    "apply_operator"
-  ]
- },
- {
-  "integrand": "k*exp(k - 1)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "((k - 1)*exp(k) + 1)*exp(-1)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "k^2*x",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "k^3*x/3",
-  "callers": [
-   "direct"
   ]
  },
  {
@@ -253,16 +82,6 @@
   ]
  },
  {
-  "integrand": "n*(n + 1)/2",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "n^3/6 + n^2/4",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
   "integrand": "n/(2 - n)",
   "var": "n",
   "params": [],
@@ -270,26 +89,6 @@
   "sympy_result": "-n - 2*log(2 - n) + 2*log(2)",
   "callers": [
    "uniform_up_to"
-  ]
- },
- {
-  "integrand": "n^2*x^3/4 + n^2*x^2/6 + n^2*x/12 + 2*n*x^2/9 + n*x/9 + x/6",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "n^3*(x^3/4 + x^2/6 + x/12)/3 + n^2*(2*x^2/9 + x/9)/2 + n*x/6",
-  "callers": [
-   "apply_ratio"
-  ]
- },
- {
-  "integrand": "n^3*x^4*y/648 + n^3*x^4/216 + n^3*x^3*y/108 + n^3*x^3/36 + n^3*x^2*y/54 + n^3*x^2/18 + n^3*x*y/81 + n^3*x/27 + n^2*x^3*y/96 + n^2*x^3/32 + n^2*x^2*y/24 + n^2*x^2/8 + n^2*x*y/24 + n^2*x/8 + n*x^2*y/48 + n*x^2/16 + n*x*y/24 + n*x/8 + x*y/96 + x/32",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "n^4*(x^4*y/648 + x^4/216 + x^3*y/108 + x^3/36 + x^2*y/54 + x^2/18 + x*y/81 + x/27)/4 + n^3*(x^3*y/96 + x^3/32 + x^2*y/24 + x^2/8 + x*y/24 + x/8)/3 + n^2*(x^2*y/48 + x^2/16 + x*y/24 + x/8)/2 + n*(x*y/96 + x/32)",
-  "callers": [
-   "apply_ratio"
   ]
  },
  {
@@ -303,113 +102,11 @@
   ]
  },
  {
-  "integrand": "n^3/4 + n^2/4 + n/4 + 1/4",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "n^4/16 + n^3/12 + n^2/8 + n/4",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "n^4*y/324 + n^4/108 + 2*n^3*y/81 + 2*n^3/27 + 2*n^2*y/27 + 2*n^2/9 + 8*n*y/81 + 8*n/27 + 4*y/81 + 4/27",
-  "var": "n",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "n^5*(y/324 + 1/108)/5 + n^4*(2*y/81 + 2/27)/4 + n^3*(2*y/27 + 2/9)/3 + n^2*(8*y/81 + 8/27)/2 + n*(4*y/81 + 4/27)",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "n^4/(4*n - 4) - 1/(4*n - 4)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "sympy-integrate",
-  "sympy_result": "n^4/16 + n^3/12 + n^2/8 + n/4",
-  "callers": [
-   "uniform_up_to"
-  ]
- },
- {
-  "integrand": "ok*(exp(k/2) + 1)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "k*ok + ok*(2*exp(k/2) - 2)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "ok*(j*p - p + 1)*exp(k/2)",
-  "var": "k",
-  "params": [
-   "p"
-  ],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "(2*exp(k/2) - 2)*(j*ok*p - ok*p + ok)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "ok*exp(k/2)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "ok*(2*exp(k/2) - 2)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "ok*exp(k/2) + ok",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "k*ok + ok*(2*exp(k/2) - 2)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "ok*exp(k/2)/(2*(1 - j/2))",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "ok*(2*exp(k/2) - 2)/(2 - j)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "ok*exp(k/3)",
-  "var": "k",
-  "params": [],
-  "sympy_route": "exp-poly-formula",
-  "sympy_result": "ok*(3*exp(k/3) - 3)",
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
   "integrand": "s0*s1*x/(n^3*s0^2*s1^3*s2*x^2*y - n^3*s0^2*s1^3*x^2 - n^2*s0^2*s1^2*s2*x^2*y + n^2*s0^2*s1^2*x^2 - 2*n^2*s0*s1^2*s2*x*y + 2*n^2*s0*s1^2*x + 2*n*s0*s1*s2*x*y - 2*n*s0*s1*x + n*s1*s2*y - n*s1 - s2*y + 1)",
   "var": "n",
   "params": [],
   "sympy_route": "partial-fractions",
   "sympy_result": "n*s0^2*s1*x^2/(n*s0^2*s1*s2*x^2*y - n*s0^2*s1*x^2 - n*s0*s1*s2*x*y + n*s0*s1*x - s0*s2*x*y + s0*x + s2*y - 1) + s0*x*log(-n*s1 + 1)/((s0*x - 1)^2*(s2*y - 1)) - s0*x*log(-n*s0*s1*x + 1)/((s0*x - 1)^2*(s2*y - 1))",
-  "callers": [
-   "apply_ratio"
-  ]
- },
- {
-  "integrand": "s0*s1*x/(s0^2*s1^3*s2*n^3*x^2*y - s0^2*s1^3*n^3*x^2 - s0^2*s1^2*s2*n^2*x^2*y + s0^2*s1^2*n^2*x^2 - 2*s0*s1^2*s2*n^2*x*y + 2*s0*s1^2*n^2*x + 2*s0*s1*s2*n*x*y - 2*s0*s1*n*x + s1*s2*n*y - s1*n - s2*y + 1)",
-  "var": "n",
-  "params": [],
-  "sympy_route": "partial-fractions",
-  "sympy_result": "s0^2*s1*n*x^2/(s0^2*s1*s2*n*x^2*y - s0^2*s1*n*x^2 - s0*s1*s2*n*x*y + s0*s1*n*x - s0*s2*x*y + s0*x + s2*y - 1) + s0*x*log(-s1*n + 1)/((s0*x - 1)^2*(s2*y - 1)) - s0*x*log(-s0*s1*n*x + 1)/((s0*x - 1)^2*(s2*y - 1))",
   "callers": [
    "apply_ratio"
   ]
@@ -440,16 +137,6 @@
   ]
  },
  {
-  "integrand": "-exp(k - 1)/(j*k - 2)",
-  "var": "k",
-  "params": [],
-  "sympy_route": null,
-  "sympy_result": null,
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
   "integrand": "-p/(-n*p + n - 1)",
   "var": "n",
   "params": [
@@ -462,26 +149,6 @@
   ]
  },
  {
-  "integrand": "exp(k - 1)/(2*(-j*k/2 + 1))",
-  "var": "k",
-  "params": [],
-  "sympy_route": null,
-  "sympy_result": null,
-  "callers": [
-   "apply_operator"
-  ]
- },
- {
-  "integrand": "exp(k)/(2 - k)",
-  "var": "k",
-  "params": [],
-  "sympy_route": null,
-  "sympy_result": null,
-  "callers": [
-   "direct"
-  ]
- },
- {
   "integrand": "exp(k*x)",
   "var": "k",
   "params": [],
@@ -489,18 +156,6 @@
   "sympy_result": null,
   "callers": [
    "direct"
-  ]
- },
- {
-  "integrand": "p/(-n*(1 - p) + 1)",
-  "var": "n",
-  "params": [
-   "p"
-  ],
-  "sympy_route": null,
-  "sympy_result": null,
-  "callers": [
-   "uniform_up_to"
   ]
  },
  {

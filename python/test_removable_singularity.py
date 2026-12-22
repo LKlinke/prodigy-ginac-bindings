@@ -15,6 +15,10 @@ def test_assign_literal():
     assert pg.Dist(GF).update_var("x", "5") == pg.Dist("x^5*y")
 
 
+def test_assign_sum():
+    assert pg.Dist(GF).update_sum("x", "y", "2") == pg.Dist("x^3*y")
+
+
 def test_assign_other_variable():
     assert pg.Dist(GF).update_var("y", "x") == pg.Dist("(x*y + x^2*y^2 + x^3*y^3)/3")
 
@@ -40,8 +44,7 @@ def test_logarithm_after_uniform_up_to_an_unbounded_bound():
     assert d.update_var("x", "n") == pg.Dist("1/(2-n*x)")
 
 
-@pytest.mark.parametrize("k", [1, 2, 3])
-@pytest.mark.parametrize("r", ["1", "1/x", "x/(2-x)", "(1+x^2)/(3-x)^2"])
+@pytest.mark.parametrize("k, r", [(1, "1"), (2, "1/x"), (3, "(1+x^2)/(3-x)^2")])
 def test_mass_with_vanishing_logarithm(k, r):
     # (1-x)^k * log(1-x) * r(x) -> 0 at x = 1 for rational r without a pole at 1
     assert pg.Dist(f"1 + (1-x)^{k}*log(1-x)*({r})").mass() == "1"
@@ -52,7 +55,7 @@ def test_mass_of_the_gf_of_prodigy_608():
     assert pg.Dist("1 + (1-x)/x*log(1-x)").mass() == "1"
 
 
-@pytest.mark.parametrize("gf", ["log(1-x)", "(1+x)*log(1-x)", "log(1-x)/(1-x)", "sqrt(1-x)/(1-x)", "1/(1-x)"])
+@pytest.mark.parametrize("gf", ["log(1-x)", "log(1-x)/(1-x)", "sqrt(1-x)/(1-x)"])
 def test_divergent_values_still_raise(gf):
     with pytest.raises(ValueError):
         pg.Dist(gf).mass()

@@ -8,6 +8,7 @@ def test_issue_9_examples():
     assert not pg.Dist("1.00000000000000000001*x") == pg.Dist("x")
     assert not pg.Dist("(1e20+1)*x") == pg.Dist("1e20*x")
     assert pg.Dist("(1e20+1)*x") == pg.Dist("100000000000000000001*x")
+    assert (pg.Dist("(1e20+1)*x") - pg.Dist("1e20*x")).is_zero() == pg.troolean.false
 
 
 @pytest.mark.parametrize("decimal, exact", [

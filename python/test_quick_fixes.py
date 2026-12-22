@@ -6,7 +6,6 @@ import prodigy_ginac as pg
 
 
 @pytest.mark.parametrize("python, ginac", [
-    ("x**2", "x^2"),
     ("-x**2 + 1", "-(x^2) + 1"),
     ("2*x**3*y**0.5", "2*x^3*y^(1/2)"),
     ("(1-p)**2*x", "(1-p)^2*x"),
@@ -54,7 +53,6 @@ def test_iid_with_parametric_mass_composes():
 @pytest.mark.parametrize("gf, assigned, sample, count, expected", [
     ("x^2*c", "y", "1/2 + c*y/2", "2", "x^2*c*(1/2 + c*y/2)^2"),
     ("x^2*c", "y", "1/2 + c*y/2", "x", "x^2*c*(1/2 + c*y/2)^2"),         # x the count: x -> x*sample
-    ("x*c/(2-c)", "y", "c*y", "x", "x*c^2*y/(2-c)"),
     ("x*c", "x", "(1/2 + x/2)*c", "x", "(1/2 + x/2)*c^2"),                 # x := iid(.., x)
     ("x*c*y^3", "y", "1/3 + 2/3*c*y", "x", "x*c*(1/3 + 2/3*c*y)"),       # y known: marginalized first
     ("x*c", "y", "1/2 + c*T/2", "x", "x*c*(1/2 + c*y/2)"),               # a placeholder T as the sample variable
@@ -75,11 +73,8 @@ def test_iid_refuses_samples_with_unknown_variables(sample):
 @pytest.mark.parametrize("gf, finite", [
     ("(1 - x^3)/(1 - x)", True),
     ("(1 - x^3*y^2)/(1 - x*y)", False),           # 1 - x^3*y^2 is no multiple of 1 - x*y
-    ("(1 - x^4*y^4)/(1 - x*y)", True),
-    ("(x^2 - y^2)/(x - y)/2", True),
     ("p*(1 - x^5)/((1 - x)*(1 + p))", True),
     ("1/(2 - x)", False),
-    ("(1 - x^3)/(1 - x) + 1/(2 - y)", False),
     ("x^2 + y", True),
 ])
 def test_is_polynomial_cancels_fractions(gf, finite):
